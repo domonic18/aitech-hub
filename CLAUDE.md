@@ -49,6 +49,16 @@
   经 MCP 健康域 `aiindex` 与前台滞后标记暴露——**数据脏了就修上游或修闸门,不许手工改数**;
   同域事件判分走 Jev(`score` 型问答的 `criteria` 是档位数组、应答 `score` 是档位下标不是百分制,
   形状错了会整批静默退化成规则兜底,见 arch/03 §2.4);
+  2026-11-30 增一条 GEO 口径红线:**对外的牌价措辞只有一处真相源**——事实卡、引用串
+  (citation)、API 字段三处必须**一字不差**,故三者同源于 `src/lib/pricing/facts.ts`
+  (`buildQuoteFacts` 出 `basisText`/`creditText`,`buildCitation` 出逐字可抄的整句),
+  **不许各写各的**;引用串带 `?c=ai` 回链标记(被引即带得回访问);**口径句不许说成
+  「起价/最低价」**——行价是**基准档价(基准能力 × 最低分辨率)**,认不出基准档就降级到
+  通用口径句,宁可泛一点不可说错(note 记的基准档价 ≠ 行价即判口径已漂,一律降级);
+  模型页/厂商页(`/pricing/model/[slug]`、`/pricing/provider/[slug]`)的 JSON-LD 用
+  **Product + 各家 Offer**、厂商页用 **Organization**——与 `/pricing/` 的 ItemList 口径
+  不同(那里冒充卖方有作弊信号,这里 Offer 的 seller 真的是该厂商);**薄页不进 sitemap**
+  (只有「完整档位 / 多家比价 / 降价史」这类独占数据表的页面才算实质页,防 doorway page);
   154 篇原创文章及其引用图片全量迁移;3314 篇爬虫资讯弃用(301 承接)
 
 ## 2. 项目结构

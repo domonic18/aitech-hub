@@ -7,18 +7,22 @@ import { listCategories, listTagsWithCount } from "@/lib/content/taxonomy";
 import { listProjectsForSeo } from "@/lib/github/public";
 import { projectPath } from "@/lib/github/project-path";
 import { listPublishedPinsForSeo } from "@/lib/pins/repo";
+import { listModelPageSlugs, listProviderPageSlugs } from "@/lib/pricing/model-page-read";
+import { modelPagePath, providerPagePath } from "@/lib/pricing/paths";
 import { absoluteUrl } from "@/lib/seo/site";
 
 /** sitemap(arch/07-frontend §3:全部 published 文章 + 分类 + 标签 + 项目 + 贴图 + 静态页;lastModified 取 updated_at) */
 export const revalidate = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [posts, categories, tags, projects, pins] = await Promise.all([
+  const [posts, categories, tags, projects, pins, modelSlugs, providerSlugs] = await Promise.all([
     listPostSeoIndex(),
     listCategories(),
     listTagsWithCount(),
     listProjectsForSeo(),
     listPublishedPinsForSeo(),
+    listModelPageSlugs(),
+    listProviderPageSlugs(),
   ]);
 
   const staticPages: MetadataRoute.Sitemap = [
@@ -64,6 +68,18 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     changeFrequency: "weekly",
     priority: 0.7,
   }));
+  // 牌价维度页(GEO 第 2 周批):模型页与厂商页各有对方没有的数据表;模型页只收
+  // 「有独有数据表」的(见 listModelPageSlugs),薄页不进 sitemap。
+  const pricingModelPages: MetadataRoute.Sitemap = modelSlugs.map((slug) => ({
+    url: absoluteUrl(modelPagePath(slug)),
+    changeFrequency: "weekly",
+    priority: 0.5,
+  }));
+  const pricingProviderPages: MetadataRoute.Sitemap = providerSlugs.map((slug) => ({
+    url: absoluteUrl(providerPagePath(slug)),
+    changeFrequency: "weekly",
+    priority: 0.6,
+  }));
 
   return [
     ...staticPages,
@@ -72,5 +88,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...projectPages,
     ...pinPages,
     ...postPages,
+    ...pricingModelPages,
+    ...pricingProviderPages,
   ];
 }
