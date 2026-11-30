@@ -17,6 +17,11 @@ describe("classifyGeoSurface(2026-10-09 方案A:GEO 机器面路径识别)", () 
     expect(classifyGeoSurface("/post/136-foo.md/")).toBe("post_md");
   });
 
+  it("带斜杠 .md 形态也属机器面(2026-11-29 批:agent 照 llms.txt 指引拼出的形态)", () => {
+    expect(classifyGeoSurface("/post/136-foo/.md")).toBe("post_md");
+    expect(classifyGeoSurface("/post/136/.md")).toBe("post_md");
+  });
+
   it("非 GEO 路径一律 null(HTML 页面/feed/sitemap/旧单段 .md 不属机器面)", () => {
     expect(classifyGeoSurface("/post/136-foo")).toBeNull();
     expect(classifyGeoSurface("/post/136-foo.html")).toBeNull();
@@ -43,6 +48,11 @@ describe("geoPostIdOf", () => {
 
   it("非 id 形态段返回 null(端点侧记空串,不丢面级计数)", () => {
     expect(geoPostIdOf("post_md", "/post/abc.md")).toBeNull();
+  });
+
+  it("带斜杠 .md 形态同样解出 id(两种形态的尾巴都要剥)", () => {
+    expect(geoPostIdOf("post_md", "/post/136-lm-evaluation-harness/.md")).toBe("136");
+    expect(geoPostIdOf("post_md", "/post/136/.md")).toBe("136");
   });
 
   it("llms 两面无文章粒度,恒 null", () => {

@@ -210,6 +210,8 @@ const nextConfig: NextConfig = {
       beforeFiles: [],
       afterFiles: [
         // 文章 .md 直出(GEO,requirement §3.2;2026-10 URL 终态):/post/<id>-<slug>.md → /md/post/<id>-<slug>
+        // 形态识别以 middleware 为准(src/lib/seo/markdown-variant.ts:无斜杠 .md / 斜杠 .md /
+        // Accept 协商三形态统一归一),此条留作路由层兜底
         { source: "/post/:seg.md", destination: "/md/post/:seg" },
         // 旧单段 .md(llms.txt 早期分发形态):/<slug>.md → /md/<slug>(经映射表 301 到新形态)
         { source: "/:slug*.md", destination: "/md/:slug*" },
