@@ -22,6 +22,7 @@ const bodySchema = z.object({
   referrer: z.string().max(REFERRER_MAX).optional(),
   q: z.string().max(SEARCH_TERM_MAX).optional(), // /search 页搜索词原文;归一与截断在 ingestView 侧
   hitCount: z.number().int().min(0).max(10_000).optional(), // /search 命中数(M34 批①,SearchHitMeta 透传)
+  cite: z.string().max(20).optional(), // 引用回链标记(2026-11-29 GEO 批):?c=ai 的值;仅 ai 会被归因
 });
 
 /**
@@ -68,6 +69,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     isAdmin: session?.role === ADMIN_ROLE,
     q: parsed.data.q,
     hitCount: parsed.data.hitCount,
+    cite: parsed.data.cite,
     presenceLabel: presenceLabel || undefined,
   });
   // 204 无包络:beacon 场景客户端不消费响应体

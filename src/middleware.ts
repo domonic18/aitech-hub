@@ -11,7 +11,10 @@
  *    requireAdminPage 深链回跳以此为准;
  * 5) 旧 WP query 形态承接:/?p=<wpId> rewrite 进 /legacy/wp-p/<id>/(查库 301
  *    文章页);/?tag=<名> 301 到 /tag/<归一 slug>/(真跳转传达 canonical);
- *    首页 ISR 不受影响,详见 lib/content/legacy-decide.ts。
+ *    首页 ISR 不受影响,详见 lib/content/legacy-decide.ts;
+ * 6) 机器面 Markdown 变体 rewrite(2026-11-29 GEO 批):canonical 文章路径带
+ *    尾斜杠,agent 照 llms.txt 指引拼出的 /post/<id>-<slug>/.md 原先 404
+ *    (线上实测),连同 Accept: text/markdown 协商一并归一到 /md/post/<seg>。
  */
 import { decodeJwt } from "jose";
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
@@ -20,6 +23,7 @@ import { ACCESS_COOKIE_NAME, ADMIN_LOGIN_PATH, ADMIN_PATH_PREFIX } from "@/lib/a
 import { tagRedirectTarget, wpQueryTarget } from "@/lib/content/legacy-decide";
 import { classifyBotUa } from "@/lib/stats/bots";
 import { classifyGeoSurface } from "@/lib/stats/geo";
+import { markdownVariantTarget } from "@/lib/seo/markdown-variant";
 
 // 仅引用零依赖常量模块(auth/constants.ts 不 import env/jose,边缘环境安全);
 // 预检只做 Cookie 存在性 + exp 本地解读,防伪在 guard.ts;
@@ -77,21 +81,36 @@ export async function middleware(req: NextRequest, event: NextFetchEvent): Promi
     }
   }
 
+  // 机器面 Markdown 变体(2026-11-29 GEO 批):三种形态(无斜杠 .md / 斜杠 .md /
+  // Accept 协商)统一 rewrite 到内部 /md/post/<seg>。识别纯函数,边缘可跑。
+  const mdTarget = markdownVariantTarget(pathname, req.headers.get("accept"));
+
   // 爬虫/GEO 抓取入账:仅 GET;UA/路径分类在边缘侧零依赖完成,入账走内部端点
   // (middleware 运行时无 redis/pg)。origin 显式带上——内部端点的同源校验
   // 以请求 host 比对,两侧同源于 target URL,任何代理拓扑下自洽。
   const ua = req.headers.get("user-agent");
   if (req.method === "GET" && ua) {
-    // GEO 机器面(llms*.txt / 文章 .md)任何 UA 都入账——长尾 Agent 不可枚举,
-    // 未识别记 unknown-agent(2026-10-09 方案A);须先于 BOT_PATH_SKIP_RE 判,
-    // 点扩展名规则会跳过全部 .md/.txt
-    const geoSurface = classifyGeoSurface(bare);
+    // GEO 机器面(llms*.txt / 文章 .md / Markdown 协商形态)任何 UA 都入账——
+    // 长尾 Agent 不可枚举,未识别记 unknown-agent(2026-10-09 方案A);须先于
+    // BOT_PATH_SKIP_RE 判,点扩展名规则会跳过全部 .md/.txt
+    const geoSurface = mdTarget !== null ? "post_md" : classifyGeoSurface(bare);
     const bot = classifyBotUa(ua);
     if (geoSurface) {
       fireStatsBot(ua, JSON.stringify({ path: bare }), req.url, event);
     } else if (bot && !BOT_PATH_SKIP_RE.test(bare)) {
       fireStatsBot(ua, "{}", req.url, event); // 已命名爬虫抓 HTML 页面(2026-10-07 方案B口径)
     }
+  }
+
+  // Markdown 变体 rewrite(机器面):canonical 文章页按 Accept 协商或 .md 后缀
+  // 改投 /md/post/<seg>。search 丢弃(.md 形态不带业务 query);寻址仍走路由层。
+  if (mdTarget !== null && (req.method === "GET" || req.method === "HEAD")) {
+    const url = req.nextUrl.clone();
+    url.pathname = mdTarget;
+    url.search = "";
+    const rewriteRes = NextResponse.rewrite(url);
+    rewriteRes.headers.set("X-Request-Id", requestId);
+    return rewriteRes;
   }
 
   // 旧 WP query 形态 /?p=<wpId>:rewrite 进 legacy 兜底路由(地址栏不变,由其查库

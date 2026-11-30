@@ -1,6 +1,9 @@
 /**
  * GEO 内容面构造(requirement §3.2 智能体可见性):
  *  - buildLlmsIndex:站点结构的 AI 目录(llms.txt,标题 + 链接 + 一句话摘要,分节同 sitemap);
+ *    2026-11-29 批:补「机器面(Markdown 直出)」与「结构化数据(JSON-LD)」两段——
+ *    agent 需知道原文怎么取(两种 .md 形态)、哪些页带机器可读结构;
+ *    并修正牌价币种口径(实为人民币计价,旧文案误写「USD 原币直出」,会误导取数)。
  *  - buildLlmsFullParts:全量文章 Markdown 拼合,按字符上限分页(llms-full-N.txt,arch/07-frontend §3)。
  * 纯构造,Route Handler(ISR 1h)调用;md 来源:content_md 优先,旧文由清洗后 HTML 转换。
  */
@@ -74,11 +77,31 @@ export async function buildLlmsIndex(): Promise<string> {
     `- [全部文章](${absoluteUrl("/articles/")})`,
     `- [开源项目](${absoluteUrl("/projects/")})`,
     `- [专题](${absoluteUrl("/topics/")})(参考工具聚合:模型价格速查等)`,
-    `- [AI 模型价格速查](${absoluteUrl("/pricing/")})(官方一手牌价:API 输入/输出价 + Coding Plan 套餐,USD 原币直出)`,
+    `- [AI 模型价格速查](${absoluteUrl("/pricing/")})(官方一手牌价:模型 API 输入/输出价与 Coding Plan 套餐;人民币计价,单位见各行标注——元/百万 tokens、元/秒、元/张)`,
+    `- [模型降价史](${absoluteUrl("/pricing/changes/")})(官方牌价变动记录:哪个模型、何时、从多少降到多少)`,
+    `- [AI 智能指数](${absoluteUrl("/ai-index/")})(Epoch ECI 能力层 + 新闻冲击分:逐模型能力分与每日指数)`,
+    `- [AI 榜单](${absoluteUrl("/leaderboards/")})(模型能力与价格分布、GitHub 项目热度榜)`,
     `- [归档](${absoluteUrl("/archive/")})`,
     `- [关于](${absoluteUrl("/about/")})`,
     `- [用户协议](${absoluteUrl("/agreement/")})`,
     `- [隐私政策](${absoluteUrl("/privacy/")})`,
+    "",
+    "## 机器面(Markdown 直出)",
+    "",
+    "文章 URL 后加 .md 即得 Markdown 原文;canonical 路径带尾斜杠,两种拼法都可用:",
+    "",
+    "- 单篇 Markdown:/post/<id>-<slug>.md 或 /post/<id>-<slug>/.md",
+    "- 请求头带 Accept: text/markdown 时,文章页直接返回 Markdown(与 HTML 页同源同内容)",
+    "- 全量文章 Markdown(超长分页):/llms-full.txt,后续分片 /llms-full-2.txt、/llms-full-3.txt…",
+    "- 付费/登录可见文章只返回服务端预览(与网页口径一致,不含全文)",
+    "",
+    "## 结构化数据(JSON-LD)",
+    "",
+    "- 文章页:Article(标题、作者、发布日期、正文)",
+    "- 模型价格速查:ItemList + Product(含各档位价格规格)",
+    "- 模型降价史:ItemList + 价格规格",
+    "- AI 榜单:ItemList",
+    "- 开源项目:SoftwareSourceCode",
     "",
     "## 分类",
     "",

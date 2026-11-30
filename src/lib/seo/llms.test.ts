@@ -40,4 +40,33 @@ describe("buildLlmsIndex", () => {
     const md = await buildLlmsIndex();
     expect(md.split("](https://example.com/pricing/)")).toHaveLength(2);
   });
+
+  it("机器面段:两种 .md 形态 + Accept 协商 + llms-full 分片都写清楚", async () => {
+    const md = await buildLlmsIndex();
+    expect(md).toContain("## 机器面");
+    expect(md).toContain("/post/<id>-<slug>.md");
+    expect(md).toContain("/post/<id>-<slug>/.md");
+    expect(md).toContain("Accept: text/markdown");
+    expect(md).toContain("/llms-full.txt");
+  });
+
+  it("结构化数据段:列出带 JSON-LD 的页面类型", async () => {
+    const md = await buildLlmsIndex();
+    expect(md).toContain("## 结构化数据");
+    expect(md).toContain("ItemList");
+    expect(md).toContain("Article");
+  });
+
+  it("牌价口径不再误写 USD(实为人民币计价,旧文案会误导 agent 取数)", async () => {
+    const md = await buildLlmsIndex();
+    expect(md).not.toContain("USD");
+    expect(md).toContain("人民币计价");
+  });
+
+  it("事实面入口齐全:降价史 / AI 智能指数 / AI 榜单", async () => {
+    const md = await buildLlmsIndex();
+    expect(md).toContain("https://example.com/pricing/changes/");
+    expect(md).toContain("https://example.com/ai-index/");
+    expect(md).toContain("https://example.com/leaderboards/");
+  });
 });

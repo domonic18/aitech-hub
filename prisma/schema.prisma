@@ -493,6 +493,7 @@ model StatsVisitLog {
   sourceClass String   @map("source_class") @db.VarChar(20) // direct/search/referral/ai
   sourceName  String   @map("source_name") @db.VarChar(50)
   visitorHash String   @map("visitor_hash") @db.VarChar(32) // sha256(salt+ip+ua) 前 32 位,不可逆
+  utmSource   String   @default("") @map("utm_source") @db.VarChar(20) // 引用回链标记(2026-11-29 GEO 批):citation 串 URL 带 ?c=ai → ai_cite;空串=无标记
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@index([createdAt(sort: Desc)], map: "idx_stats_visit_log_created_at")
