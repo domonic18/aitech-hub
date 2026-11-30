@@ -17,6 +17,8 @@ import { listShowcaseRepos } from "@/lib/github/public";
 import { projectPath } from "@/lib/github/project-path";
 import { formatCnDate } from "@/lib/datetime";
 import { gateNoticeMd, gateNoticeText, previewMarkdown } from "@/lib/pay/preview";
+import { modelPagePath, providerPagePath } from "@/lib/pricing/paths";
+import { PILOT_MODEL_PAGES, PILOT_PROVIDER_PAGES } from "@/lib/pricing/pilot";
 import { absoluteUrl, siteHost } from "@/lib/seo/site";
 import { AUTHOR_NAME } from "@/lib/site-meta";
 
@@ -99,9 +101,23 @@ export async function buildLlmsIndex(): Promise<string> {
     "",
     "- 文章页:Article(标题、作者、发布日期、正文)",
     "- 模型价格速查:ItemList + Product(含各档位价格规格)",
+    "- 模型维度页:Product + Offer(厂商牌价、完整档位价、基准口径)",
+    "- 厂商维度页:Organization(收录型号数、来源类型、降价史)",
     "- 模型降价史:ItemList + 价格规格",
+    "- AI 智能指数:Dataset(每日指数序列与 ECI 模型排行)",
     "- AI 榜单:ItemList",
     "- 开源项目:SoftwareSourceCode",
+    "",
+    "## 牌价维度页(模型 / 厂商)",
+    "",
+    "每个模型/厂商一页,含基准价、计价口径、完整档位表与降价史;页面首屏给出一段逐字可抄的引用串(带 ?c=ai 回链标记):",
+    "",
+    ...PILOT_MODEL_PAGES.map(
+      (p) => `- [${p.label} API 牌价](${absoluteUrl(modelPagePath(p.slug))}):${p.summary}`,
+    ),
+    ...PILOT_PROVIDER_PAGES.map(
+      (p) => `- [${p.label} 牌价收录](${absoluteUrl(providerPagePath(p.slug))}):${p.summary}`,
+    ),
     "",
     "## 分类",
     "",

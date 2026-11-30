@@ -451,6 +451,16 @@ CREATE TABLE legacy_url_map (
 - `coding_plan`(Coding Plan 订阅套餐):`vendor + plan_name` 唯一;`monthly_fee`/`quarterly_fee`/`yearly_fee` decimal(12,2)(周期展示价,口径不归一随原文)/`billing_note?`(周期价格口径原文)/`benefits` jsonb(string[],官方页序)/`quota_desc`(额度口径原文)/`peak_rate?`/`off_peak_rate?`/`best_for?`/`note`/`data_as_of`/`source_url`/`status`/`sort_order`;索引 `(status, sort_order)`
 - **两表共有 `is_pinned boolean default false`**(M73,迁移 `20261114112350_pricing_is_pinned`):人工定稿闸 —— 采集能否覆盖**只看此列**,与 `status`(展示态)解耦。此前「终审行(enabled/disabled)采集不覆盖」这条规则借 `status` 表达,把「是否展示」与「是否人工定稿」挤进一列,于是「停用展示但希望价格跟随官方价」无法表达、过期价格只能人工改库(2026-11-14 用户纠正:这类问题该由后台界面提供入口,不该直改库)。落库规则(M73):行不存在→建 pending;`is_pinned=false`→刷新(**不论展示态**);`is_pinned=true`→不覆盖(人工定稿)。存量回填:`status='enabled'` 的行置 `is_pinned=true`(保持「采集不覆盖已展示价格」的现状语义),其余行 false。采集台账入日志 `pricing.curated_persisted`(`untouched`=因人工定稿未覆盖的行数,此前 tally 被丢弃、「采集成功但价格没变」在日志里看不出来)
 
+**`model_pricing.note` 的机器可解析子格式(GEO 第 2 周批,2026-11-30)**:`note` 是自由文本列,但
+积分/基准档类源(可灵、Vidu)在其中写一段**固定格式**的机器可读注记,读侧靠它还原「哪一档是基准档、
+用的哪个积分单价」——格式与解析器同文件(`src/lib/pricing/credit-note.ts`,采集器用 `formatCreditNote`
+写、读侧用 `parseCreditNote` 读,两侧共用一处定义,杜绝采集口径与展示口径漂移):
+
+`[官方页爬虫 YYYY-MM-DD] <模型原文名> · <档位标签>(<积分数> 积分/<单位>,1 积分 = <汇率> 元)`
+
+解析不中即返回 null(不当成基准档用);即便解析中,**基准档价 ≠ 行价时也一律降级**——说明口径已漂,
+宁可说得泛一点不可说错(见 `src/lib/pricing/facts.ts#deriveBasis`)
+
 **牌价归一层三表已落地(2026-11-15 M74 批A,迁移 `20261115114118_m74_pricing_schema`)**:
 
 牌价行的 `vendor` 是各采集器写死的自由文本(同一厂商多种写法,如「月之暗面 Moonshot」与

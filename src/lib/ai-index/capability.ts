@@ -59,6 +59,53 @@ export async function getEciFrontier(): Promise<EciFrontierPoint[]> {
   return out;
 }
 
+/** ECI 模型排行的一行(前台数值表 + 结构化数据用) */
+export interface EciModelRow {
+  /** 模型展示名 */
+  displayName: string;
+  /** 所属机构 */
+  organization: string;
+  /** 能力指数 */
+  eci: number;
+  /** 90% 可信区间下界 */
+  ciLow: number;
+  /** 90% 可信区间上界 */
+  ciHigh: number;
+  /** 模型发布日(YYYY-MM-DD) */
+  date: string;
+}
+
+/**
+ * ECI 模型排行(前 N,按能力指数降序)。
+ *
+ * 用途:前台数值表与 Dataset 结构化数据——图表给人看,表给机器读。
+ * 只列已入库的行(worker 日采同步进来);空表返回空数组(诚实空态,不编数)。
+ */
+export async function listTopEciModels(limit = 20): Promise<EciModelRow[]> {
+  return prerenderSafe("ai_index.top_eci_models", [], async () => {
+    const rows = await prisma.aiIndexEciModel.findMany({
+      select: {
+        displayName: true,
+        organization: true,
+        eci: true,
+        ciLow: true,
+        ciHigh: true,
+        eciDate: true,
+      },
+      orderBy: [{ eci: "desc" }, { eciDate: "desc" }],
+      take: limit,
+    });
+    return rows.map((r) => ({
+      displayName: r.displayName,
+      organization: r.organization,
+      eci: r.eci,
+      ciLow: r.ciLow,
+      ciHigh: r.ciHigh,
+      date: r.eciDate.toISOString().slice(0, 10),
+    }));
+  });
+}
+
 /** 某一天时点的前沿 ECI(取该日之前(含当日)的最后一次刷新记录) */
 export async function frontierEciAt(date: Date): Promise<number | null> {
   const target = date.toISOString().slice(0, 10);
