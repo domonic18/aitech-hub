@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { etagOf, notModified, V1_CACHE_MAX_AGE, V1_DAILY_QUOTA } from "./gate";
+import { etagOf, notModified, V1_CACHE_MAX_AGE, V1_DAILY_QUOTA, V1_MCP_DAILY_QUOTA } from "./gate";
 
 describe("etagOf", () => {
   it("同串同 ETag;带引号(强 ETag 形态)", () => {
@@ -33,8 +33,9 @@ describe("notModified", () => {
 });
 
 describe("常量", () => {
-  it("配额与缓存时长(plan §5.2 初值)", () => {
+  it("配额与缓存时长(plan §5.2 初值;MCP 池决策 3 初值)", () => {
     expect(V1_DAILY_QUOTA).toBe(5000);
+    expect(V1_MCP_DAILY_QUOTA).toBe(1000);
     expect(V1_CACHE_MAX_AGE).toBe(300);
   });
 });

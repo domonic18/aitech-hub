@@ -22,8 +22,11 @@ import { type AgentRequest, type AgentStatusClass } from "@/lib/stats/agent";
 import { ingestAgentFetch } from "@/lib/stats/ingest";
 import { redis } from "@/lib/redis";
 
-/** 匿名日配额(plan §5.2 初值 5000 req/day;PAT 高配额是第 5 周公开 MCP 的事) */
+/** 匿名日配额(plan §5.2 初值 5000 req/day;/api/v1 数据面用;PAT 高配额是内部面的事) */
 export const V1_DAILY_QUOTA = 5000;
+
+/** 公开 MCP 匿名配额(plan 决策 3 初值 1000 次/day;/mcp 的 tools/call 用,与数据面分池) */
+export const V1_MCP_DAILY_QUOTA = 1000;
 
 /** 浏览器/agent 侧缓存时长(与 /pricing/ 的 ISR 节奏一致) */
 export const V1_CACHE_MAX_AGE = 300;
@@ -47,23 +50,32 @@ export interface V1Quota {
   retryAfter: number;
 }
 
-/** 消耗一次配额;Redis 故障放行(护栏非计费) */
-export async function consumeV1Quota(visitorKey: string): Promise<V1Quota> {
+/** 配额池(数据面与公开 MCP 同族不同额:键前缀分池,visitorKey 同口径) */
+export interface V1QuotaBudget {
+  limit: number;
+  prefix: string;
+}
+
+/** 消耗一次配额;Redis 故障放行(护栏非计费)。数据面与 /mcp 各自的池由 budget 区分 */
+export async function consumeV1Quota(
+  visitorKey: string,
+  budget: V1QuotaBudget = { limit: V1_DAILY_QUOTA, prefix: "v1:quota" },
+): Promise<V1Quota> {
   const day = quotaDay();
-  const key = `v1:quota:${day}:${visitorKey}`;
+  const key = `${budget.prefix}:${day}:${visitorKey}`;
   try {
     const n = await redis.incr(key);
     if (n === 1) await redis.expire(key, 172_800);
     const reset = new Date();
     reset.setUTCHours(24, 0, 0, 0);
     return {
-      allowed: n <= V1_DAILY_QUOTA,
-      limit: V1_DAILY_QUOTA,
-      remaining: Math.max(0, V1_DAILY_QUOTA - n),
+      allowed: n <= budget.limit,
+      limit: budget.limit,
+      remaining: Math.max(0, budget.limit - n),
       retryAfter: Math.max(1, Math.ceil((reset.getTime() - Date.now()) / 1000)),
     };
   } catch {
-    return { allowed: true, limit: V1_DAILY_QUOTA, remaining: V1_DAILY_QUOTA, retryAfter: 0 };
+    return { allowed: true, limit: budget.limit, remaining: budget.limit, retryAfter: 0 };
   }
 }
 

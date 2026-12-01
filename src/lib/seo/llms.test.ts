@@ -87,6 +87,15 @@ describe("buildLlmsIndex", () => {
     expect(md).toContain("basis_is_floor");
   });
 
+  it("公开 MCP 端点公告:端点 + 三只工具 + 配额分池", async () => {
+    const md = await buildLlmsIndex();
+    expect(md).toContain("POST https://example.com/mcp");
+    expect(md).toContain("get_model_pricing");
+    expect(md).toContain("compare_model_pricing");
+    expect(md).toContain("get_index_daily");
+    expect(md).toContain("1000 次");
+  });
+
   it("维度页段:全部实质页铺开,试点标签保留", async () => {
     const md = await buildLlmsIndex();
     // 试点条目用手写标签与摘要
