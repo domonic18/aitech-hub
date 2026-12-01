@@ -74,6 +74,11 @@ describe("buildLlmsIndex", () => {
     expect(md).toContain("https://example.com/leaderboards/");
   });
 
+  it("引用指南公告:/cite/ 进目录(引用格式与被引证据页,GEO ⑯)", async () => {
+    const md = await buildLlmsIndex();
+    expect(md).toContain("https://example.com/cite/");
+  });
+
   it("数据 API 段:四个端点 + openapi 契约 + 许可与配额都公告到位", async () => {
     const md = await buildLlmsIndex();
     expect(md).toContain("## 数据 API");

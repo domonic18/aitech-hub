@@ -34,6 +34,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     "/pricing/", // M55 批D:牌价速查(双表 SSR 静态页)
     "/pricing/changes/", // M74 批F:降价史(独立路由,爬虫可抓)
     "/ai-index/", // AI 智能指数看板(Epoch ECI 能力层 + 新闻冲击分)
+    "/cite/", // 引用档案(GEO ⑯):引用格式/许可/被引证据——被引用也是可引用素材
     "/archive/",
     "/about/",
     "/agreement/",
