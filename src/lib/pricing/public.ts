@@ -36,6 +36,8 @@ export interface PublicModelRow {
   note: string | null;
   dataAsOf: string; // YYYY-MM-DD(北京时区口径由写入侧保证)
   sourceUrl: string;
+  /** 行最后一次采集写入(ISO 8601;采集刷新/人工改行都会推进);缺省=未知 */
+  sourceCrawledAt?: string;
   region: string;
   /** 厂商规范键(M74 归一层);未归一的行(过渡期)为 null */
   providerKey: string | null;

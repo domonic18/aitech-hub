@@ -92,6 +92,7 @@ export async function listPublicPricing(): Promise<PublicPricing> {
           note: r.note,
           dataAsOf: cnAsOfDay(r.dataAsOf),
           sourceUrl: r.sourceUrl,
+          sourceCrawledAt: r.updatedAt.toISOString(),
           region: r.region,
           providerKey: r.provider?.key ?? null,
           // 聚合源(M74 批B4)行显示用 vendor(如「词元所·博川科技」)而非平台字典名

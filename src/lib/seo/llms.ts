@@ -17,12 +17,40 @@ import { listShowcaseRepos } from "@/lib/github/public";
 import { projectPath } from "@/lib/github/project-path";
 import { formatCnDate } from "@/lib/datetime";
 import { gateNoticeMd, gateNoticeText, previewMarkdown } from "@/lib/pay/preview";
+import { listModelPageSlugs, listProviderPageSlugs } from "@/lib/pricing/model-page-read";
 import { modelPagePath, providerPagePath } from "@/lib/pricing/paths";
 import { PILOT_MODEL_PAGES, PILOT_PROVIDER_PAGES } from "@/lib/pricing/pilot";
 import { absoluteUrl, siteHost } from "@/lib/seo/site";
 import { AUTHOR_NAME } from "@/lib/site-meta";
 
 const PART_MAX_CHARS = 400_000;
+
+/**
+ * 维度页目录行(第 4 周批:从 4 个试点铺开到全部实质页)。
+ * 试点条目的手写标签/摘要保留(pilot.ts 仍是文案层),其余 slug 用机械标签——
+ * 目录只公告「有哪些页」,不重复页面事实(摘要在页内与 API)。
+ */
+function dimensionPageLines(
+  modelSlugs: readonly string[],
+  providerSlugs: readonly string[],
+): string[] {
+  const modelPilots = new Map(PILOT_MODEL_PAGES.map((p) => [p.slug, p]));
+  const providerPilots = new Map(PILOT_PROVIDER_PAGES.map((p) => [p.slug, p]));
+  return [
+    ...modelSlugs.map((slug) => {
+      const pilot = modelPilots.get(slug);
+      return pilot === undefined
+        ? `- [${slug} API 牌价](${absoluteUrl(modelPagePath(slug))}):基准价、完整档位表与降价史`
+        : `- [${pilot.label} API 牌价](${absoluteUrl(modelPagePath(pilot.slug))}):${pilot.summary}`;
+    }),
+    ...providerSlugs.map((slug) => {
+      const pilot = providerPilots.get(slug);
+      return pilot === undefined
+        ? `- [${slug} 牌价收录](${absoluteUrl(providerPagePath(slug))}):该厂商全部型号与降价史`
+        : `- [${pilot.label} 牌价收录](${absoluteUrl(providerPagePath(pilot.slug))}):${pilot.summary}`;
+    }),
+  ];
+}
 
 interface SeoPost {
   id: bigint;
@@ -60,11 +88,13 @@ function postMarkdown(p: SeoPost): string {
 }
 
 export async function buildLlmsIndex(): Promise<string> {
-  const [posts, categories, tags, repos] = await Promise.all([
+  const [posts, categories, tags, repos, modelSlugs, providerSlugs] = await Promise.all([
     listAllPostsForSeo(),
     listCategories(),
     listTagsWithCount(),
     listShowcaseRepos(),
+    listModelPageSlugs(),
+    listProviderPageSlugs(),
   ]);
 
   const siteTitle = await getSiteTitle();
@@ -108,16 +138,22 @@ export async function buildLlmsIndex(): Promise<string> {
     "- AI 榜单:ItemList",
     "- 开源项目:SoftwareSourceCode",
     "",
+    "## 数据 API(/api/v1,匿名只读)",
+    "",
+    "机器可读数据面(OpenAPI 3.1 契约;匿名 5000 请求/日;响应带 ETag,If-None-Match 未变回 304):",
+    "",
+    `- [OpenAPI 契约](${absoluteUrl("/api/v1/openapi.json")}):完整字段说明,可直接生成客户端`,
+    "- 牌价列表:GET /api/v1/pricing/models?provider=&modality=&unit=&cursor=&updated_since=(每家渠道一条报价,含计价口径句与逐字可抄 citation;游标翻页)",
+    "- 单模型全量:GET /api/v1/pricing/models/{slug}(主报价 + 各渠道报价)",
+    "- 智能指数:GET /api/v1/index/daily?from=&to=(每日指数序列 + 逐模型 ECI)",
+    "- 元信息:GET /api/v1/meta(数据截至日 / 许可 / 配额)",
+    "- 许可:CC BY 4.0;行价是基准档价(基准能力 × 最低分辨率),不是全档最低价——判「最低价」说法看 basis_is_floor 字段",
+    "",
     "## 牌价维度页(模型 / 厂商)",
     "",
     "每个模型/厂商一页,含基准价、计价口径、完整档位表与降价史;页面首屏给出一段逐字可抄的引用串(带 ?c=ai 回链标记):",
     "",
-    ...PILOT_MODEL_PAGES.map(
-      (p) => `- [${p.label} API 牌价](${absoluteUrl(modelPagePath(p.slug))}):${p.summary}`,
-    ),
-    ...PILOT_PROVIDER_PAGES.map(
-      (p) => `- [${p.label} 牌价收录](${absoluteUrl(providerPagePath(p.slug))}):${p.summary}`,
-    ),
+    ...dimensionPageLines(modelSlugs, providerSlugs),
     "",
     "## 分类",
     "",

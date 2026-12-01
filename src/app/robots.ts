@@ -15,7 +15,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: "*",
-        allow: ["/", "/api/telegram/public"],
+        allow: ["/", "/api/telegram/public", "/api/v1/"],
         disallow: ["/admin", "/api/"],
       },
     ],

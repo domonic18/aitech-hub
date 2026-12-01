@@ -21,6 +21,10 @@ vi.mock("@/lib/pay/preview", () => ({
   gateNoticeText: () => "",
   previewMarkdown: (s: string) => s,
 }));
+vi.mock("@/lib/pricing/model-page-read", () => ({
+  listModelPageSlugs: async () => ["deepseek-v3-2", "glm-5", "kling-4-0", "kling-image-4-0"],
+  listProviderPageSlugs: async () => ["deepseek", "kuaishou-kling"],
+}));
 vi.mock("@/lib/seo/site", () => ({
   absoluteUrl: (p: string) => new URL(p, "https://example.com").toString(),
   siteUrl: () => "https://example.com",
@@ -68,5 +72,29 @@ describe("buildLlmsIndex", () => {
     expect(md).toContain("https://example.com/pricing/changes/");
     expect(md).toContain("https://example.com/ai-index/");
     expect(md).toContain("https://example.com/leaderboards/");
+  });
+
+  it("数据 API 段:四个端点 + openapi 契约 + 许可与配额都公告到位", async () => {
+    const md = await buildLlmsIndex();
+    expect(md).toContain("## 数据 API");
+    expect(md).toContain("https://example.com/api/v1/openapi.json");
+    expect(md).toContain("GET /api/v1/pricing/models");
+    expect(md).toContain("GET /api/v1/pricing/models/{slug}");
+    expect(md).toContain("GET /api/v1/index/daily");
+    expect(md).toContain("GET /api/v1/meta");
+    expect(md).toContain("CC BY 4.0");
+    expect(md).toContain("5000");
+    expect(md).toContain("basis_is_floor");
+  });
+
+  it("维度页段:全部实质页铺开,试点标签保留", async () => {
+    const md = await buildLlmsIndex();
+    // 试点条目用手写标签与摘要
+    expect(md).toContain("可灵 Kling 4.0 API 牌价");
+    expect(md).toContain("快手可灵 牌价收录");
+    // 非试点 slug 也进目录(机械标签),不再只公告 4 个试点
+    expect(md).toContain("https://example.com/pricing/model/glm-5/");
+    expect(md).toContain("glm-5 API 牌价");
+    expect(md).toContain("https://example.com/pricing/provider/deepseek/");
   });
 });
