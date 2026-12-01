@@ -263,7 +263,10 @@ export async function markPlanSourceStale(sourceUrl: string, now: Date): Promise
     sourceUrl,
     now,
     (url) =>
-      prisma.codingPlan.findMany({ where: { sourceUrl: url }, select: { id: true, note: true } }),
+      prisma.codingPlan.findMany({
+        where: { sourceUrl: url },
+        select: { id: true, note: true, isPinned: true },
+      }),
     (id, note) => prisma.codingPlan.update({ where: { id }, data: { note }, select: { id: true } }),
   );
 }

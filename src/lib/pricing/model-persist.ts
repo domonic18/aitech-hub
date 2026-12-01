@@ -303,7 +303,10 @@ export async function markModelSourceStale(sourceUrl: string, now: Date): Promis
     sourceUrl,
     now,
     (url) =>
-      prisma.modelPricing.findMany({ where: { sourceUrl: url }, select: { id: true, note: true } }),
+      prisma.modelPricing.findMany({
+        where: { sourceUrl: url },
+        select: { id: true, note: true, isPinned: true },
+      }),
     (id, note) =>
       prisma.modelPricing.update({ where: { id }, data: { note }, select: { id: true } }),
   );
