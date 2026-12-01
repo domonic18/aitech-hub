@@ -5,6 +5,7 @@
  * (字段/唯一键/prisma 委托)留在各自调用点保持类型安全。
  */
 import { withRecheckMark } from "./crawlers";
+import { logWarn } from "@/lib/logger";
 
 export interface CuratedTally {
   created: number;
@@ -53,21 +54,31 @@ export async function persistCuratedRows<R>(
       } else {
         tally.untouched += 1; // 人工定稿行,采集不覆盖
       }
-    } catch {
+    } catch (e) {
       tally.failed += 1;
+      // 行级失败带原文(#347:此前静默吞错只落计数,列宽超限这类 Data too long 查无对证)
+      logWarn("pricing.curated_persist_failed", {
+        vendor,
+        key,
+        error: e instanceof Error ? e.message : String(e),
+      });
     }
   }
   return tally;
 }
 
-/** 失败源旧数据整源打标(按 sourceUrl 圈定;回调圈定/写入,表差异留调用点) */
+/** 失败源旧数据整源打标(按 sourceUrl 圈定;回调圈定/写入,表差异留调用点)。
+ * 人工定稿行不打(#347):刷新路径对 is_pinned 行只跳过不覆盖,标却照打
+ * →「标打得上、清不掉」,源恢复后也无法自证;打标与刷新对定稿行口径一致。 */
 export async function markCuratedSourceStale(
   sourceUrl: string,
   now: Date,
-  listBySourceUrl: (sourceUrl: string) => Promise<Array<{ id: bigint; note: string | null }>>,
+  listBySourceUrl: (
+    sourceUrl: string,
+  ) => Promise<Array<{ id: bigint; note: string | null; isPinned: boolean }>>,
   updateNote: (id: bigint, note: string) => Promise<unknown>,
 ): Promise<number> {
-  const stale = await listBySourceUrl(sourceUrl);
+  const stale = (await listBySourceUrl(sourceUrl)).filter((r) => !r.isPinned);
   for (const row of stale) {
     await updateNote(row.id, withRecheckMark(row.note, now));
   }

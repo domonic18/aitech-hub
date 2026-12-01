@@ -22,7 +22,7 @@ function textOf(result: { content: Array<{ type: string }> }): string {
 import type { McpToolDef } from "./registry";
 import { allTools, createMcpServer } from "./tools";
 
-/** 期望的工具面(30 只):加工具/删工具都要改这里,改动即需复核 */
+/** 期望的工具面(31 只):加工具/删工具都要改这里,改动即需复核 */
 const EXPECTED_TOOLS = [
   // 只读面
   "list_hot_topics",
@@ -53,10 +53,12 @@ const EXPECTED_TOOLS = [
   "get_pin",
   "list_pins",
   // 运维面(M75):只读巡查 2 只 + 受限动作 2 只;M76 补「按源批量下架」1 只;
-  // M79 补「牌价行巡查」只读 1 只(给运营助手圈待审行的眼睛)
+  // M79 补「牌价行巡查」只读 1 只(给运营助手圈待审行的眼睛);
+  // 2026-12-01(#347 附带诉求)补「套餐行巡查」只读 1 只(plan 表行级读侧)
   "get_health_snapshot",
   "get_health_failures",
   "list_model_pricing",
+  "list_plan_pricing",
   "trigger_recovery",
   "review_model_pricing",
   "offline_pricing_source",
@@ -88,7 +90,7 @@ function schemaOf(name: string) {
 }
 
 describe("MCP 工具表完整性", () => {
-  it("工具名单与期望一致(30 只)", () => {
+  it("工具名单与期望一致(31 只)", () => {
     expect(
       allTools()
         .map((t) => t.name)
@@ -286,6 +288,19 @@ describe("M75 运维面入参 schema 边界", () => {
     expect(s.safeParse({ status: "archived" }).success).toBe(false);
     expect(s.safeParse({ limit: 101 }).success).toBe(false);
     expect(s.safeParse({ limit: 0 }).success).toBe(false);
+    expect(s.safeParse({ offset: -1 }).success).toBe(false);
+    expect(s.safeParse({ vendor: "x".repeat(41) }).success).toBe(false);
+  });
+
+  it("list_plan_pricing: 与 list_model_pricing 同入参口径(枚举/有界/缺省)", () => {
+    const s = schemaOf("list_plan_pricing");
+    expect(s.safeParse({}).success).toBe(true);
+    expect(s.safeParse({}).data).toMatchObject({ status: "pending", limit: 50, offset: 0 });
+    expect(
+      s.safeParse({ status: "all", vendor: "腾讯", onlyRecheck: true, limit: 100 }).success,
+    ).toBe(true);
+    expect(s.safeParse({ status: "archived" }).success).toBe(false);
+    expect(s.safeParse({ limit: 101 }).success).toBe(false);
     expect(s.safeParse({ offset: -1 }).success).toBe(false);
     expect(s.safeParse({ vendor: "x".repeat(41) }).success).toBe(false);
   });

@@ -112,10 +112,12 @@ export function parseKimiBlog(html: string, baseUrl: string): VendorItem[] {
 }
 
 /** DeepSeek sitemap:静态 XML 列出 /news/ 文章,slug 编码发布日期
- * (newsYYMMDD 六位;早期 newsMMDD 四位,年份按 2025 兜底) */
+ * (newsYYMMDD 六位;早期 newsMMDD 四位,年份按 2025 兜底)。
+ * 尾斜杠放行(#346):官方 sitemap 的 URL 曾从无斜杠整体切到带斜杠,
+ * 锚死「数字后紧跟 </loc>」会解析 0 条误报页面改版。 */
 export function parseDeepseekSitemap(xml: string, baseUrl: string): VendorItem[] {
   const items: VendorItem[] = [];
-  for (const m of xml.matchAll(/<loc>\s*([^<]*\/news\/news\d{4,6})\s*<\/loc>/g)) {
+  for (const m of xml.matchAll(/<loc>\s*([^<]*\/news\/news\d{4,6})\/?\s*<\/loc>/g)) {
     const url = absolute(baseUrl, m[1]);
     if (url === "") continue;
     items.push({ title: "", url, publishedAt: newsSlugDate(m[1]), summary: "" });
@@ -123,9 +125,10 @@ export function parseDeepseekSitemap(xml: string, baseUrl: string): VendorItem[]
   return sortVendorItems(normalizeItems(items));
 }
 
-/** newsYYMMDD → Date(UTC);四位 newsMMDD 归 2025 年(DeepSeek 建站年) */
+/** newsYYMMDD → Date(UTC);四位 newsMMDD 归 2025 年(DeepSeek 建站年);
+ * 尾斜杠放行(#346,与 loc 匹配同一口径) */
 function newsSlugDate(loc: string): Date | null {
-  const m = /\/news\/news(\d{4,6})$/.exec(loc);
+  const m = /\/news\/news(\d{4,6})\/?$/.exec(loc);
   if (m === null) return null;
   const digits = m[1];
   if (digits.length === 6) {
