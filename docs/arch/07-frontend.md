@@ -60,15 +60,15 @@
 - 文章页 JSON-LD:`Article`(headline/datePublished/dateModified/author=Person domonic18/mainEntityOfPage)
 - `sitemap.ts`:全部 published 文章 + 分类 + 标签 + 静态页,`lastModified` 取 updated_at
 - `feed.xml`:RSS 2.0 最新 20 篇(旧 `/feed/` 由 Nginx 301 接入)
-- `robots.ts`:允许全部,`Sitemap` 指向本站;`/admin`、`/api` disallow
-- `llms.txt` / `llms-full.txt`(2026-09-29 战略定稿,智能体可见性):前者 = 站点结构 AI 目录(标题 + 链接 + 一句话摘要,分节同 sitemap);后者 = 全量文章 content_md 拼合(超长则分页 `llms-full-N.txt`);Route Handler 动态生成 + ISR 缓存,策略同 sitemap。**实现注**:分片对外 URL 为 `/llms-full-N.txt`,经 next.config rewrite 转 `/llms-full.txt/[part]` 路由(.md rewrite 同理,已实测与 trailingSlash 共存)
+- `robots.ts`:允许全部,`Sitemap` 指向本站;`/admin`、`/api` disallow(GEO 批次起 Allow 具体路径压过 Disallow:`/api/telegram/public`、`/api/v1/` 两处公开只读面放开)
+- `llms.txt` / `llms-full.txt`(2026-09-29 战略定稿,智能体可见性):前者 = 站点结构 AI 目录(标题 + 链接 + 一句话摘要,分节同 sitemap);后者 = 全量文章 content_md 拼合(超长则分页 `llms-full-N.txt`);Route Handler 动态生成 + ISR 缓存,策略同 sitemap。**实现注**:分片对外 URL 为 `/llms-full-N.txt`,经 next.config rewrite 转 `/llms-full.txt/[part]` 路由(.md rewrite 同理,已实测与 trailingSlash 共存)。**GEO 批次增改**:2026-11-29 加「机器面(.md 直出)」「结构化数据(JSON-LD)」两段并修正牌价币种口径;2026-11-30 加「牌价维度页」段(当时只公告 4 个试点页);**2026-12-01 起维度页段铺开为全部实质页**(listModelPageSlugs/listProviderPageSlugs,试点条目的手写标签保留)+ 新增「数据 API」段(四个 /api/v1 端点 + openapi.json + CC BY 4.0 + 配额 + 基准档口径)
 - 文章 `.md` 直出:`GET /post/<id>-<slug>.md`(与 `/post/<id>-<slug>/` 同语义,next.config rewrite → `/md/post/<seg>` 路由),`Content-Type: text/markdown`,输出 content_md,为 NULL 时(154 篇迁移文均如此)以 `htmlToMarkdown(content_html)` 兜底转换;同 ISR 缓存;旧单段 `/<slug>.md` 经映射表 301 到新形态 `.md`;不为 AI 爬虫设 disallow(robots 默认全允许已覆盖)
 - 图片:`/wp-content/**` 由 Nginx 直接服务,**不走 next/image 优化器**(文件不在 Next 侧,optimizer 会 404)——正文用原生 `<img loading="lazy">`(迁移清洗时统一补),封面 `next/image` + `unoptimized`;Nginx 对该前缀 immutable 长缓存。**本地兜底(实现注)**:`app/wp-content/[...path]/route.ts` 读 `MEDIA_DIR`(默认 `workspace/media/`;生产容器由 compose x-app-env 钉为 `/app/media`)直出文件;catch-all params 不含 `wp-content` 前缀,磁盘文件名保持 percent-encoded 形态,params 已解码,须经 `normalizeUrlPath` 重编码后读盘(媒体零改写原则,arch/08-media)
 - 字体:中文走系统字体栈,不加载大 webfont;拉丁/代码 next/font(local) 子集
 
 ## 4. API 层约定(src/app/api/)
 
-- 风格:REST,camelCase JSON;响应包络 `{ code, message, data }`,列表 `{ items, total, page, pageSize }`
+- 风格:REST,camelCase JSON;响应包络 `{ code, message, data }`,列表 `{ items, total, page, pageSize }`。**例外:`/api/v1/*` 数据面直出 JSON 不包络**(对外 agent 契约,标准 HTTP 状态码 200/304/404/429,arch/05 API 表 v1 行)
 - 输入校验:Zod schema(`src/lib/*/schemas.ts`,与类型同源 `z.infer`);错误 → 400 带明细
 - 状态码:400/401/403/404/409/429/500 语义化;统一错误包络
 - **mutation 类 Handler 必须做 Origin/Host 校验**(同源才放行)——Route Handlers 没有 Server Actions 的内建 CSRF 防护,这步是补位

@@ -68,6 +68,13 @@
   答案说「起价/最低价」即错引(行价红线在观测侧的对偶);抽样结果走后台「引用抽样」页录入
   (admin 会话守卫,PAT 不进),周报经 worker `geo-weekly-report`(周一 08:23)推飞书卡片,
   错引率护栏 5%,超了先修口径冗余再加曝光;
+  2026-12-01 增一条 GEO 数据面口径红线:**/api/v1 是给 agent 的公开只读数据面,对外契约不用内部包络**——
+  直出 JSON + 标准 HTTP 状态码(200/304/404/429);**口径三处一字不差的红线延伸到 API**
+  (price_basis/citation 与事实卡同源 `facts.ts`,display_name 与页面同推导);
+  匿名日配额 5000(按 IP+UA 指纹计,不落明文 IP;Redis 抖动放行——护栏非计费),
+  ETag/304 省算力;**命名爬虫打数据面也入 stats_agent_daily**(pricing_api/index_api 面,
+  未知 slug 记 not_found 仍是扩源信号);robots 放开 /api/v1/,llms.txt 公告数据 API 与全部实质维度页
+  (薄页不进目录,sitemap 口径不变);
   154 篇原创文章及其引用图片全量迁移;3314 篇爬虫资讯弃用(301 承接)
 
 ## 2. 项目结构
