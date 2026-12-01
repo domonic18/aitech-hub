@@ -75,6 +75,14 @@
   ETag/304 省算力;**命名爬虫打数据面也入 stats_agent_daily**(pricing_api/index_api 面,
   未知 slug 记 not_found 仍是扩源信号);robots 放开 /api/v1/,llms.txt 公告数据 API 与全部实质维度页
   (薄页不进目录,sitemap 口径不变);
+  2026-12-01 增一条 GEO 公开 MCP 红线:**/mcp 是给 agent 的公开数据 MCP 端点,与 PAT 门禁的
+  /api/mcp 完全独立**——匿名免鉴权、只读三只工具(get_model_pricing / compare_model_pricing /
+  get_index_daily),写面绝不开放;取数全走 v1 同一读侧(citation/口径句与事实卡一字不差);
+  tools/call 匿名日配额 1000(v1:mcp-quota 池,与数据面 5000 分池;握手不计配额;
+  Redis 抖动放行),**/mcp 上全是 agent**(POST-only 机器端点)——每次工具调用记
+  stats_agent_daily(牌价工具记 pricing_mcp 面、指数工具记 index_api 面;命名爬虫用 bots.ts
+  稳定名,其余取 UA 产品 token,提不出记 unknown-agent;未知 slug 记 not_found 仍是扩源信号);
+  llms.txt 公告端点与工具;
   154 篇原创文章及其引用图片全量迁移;3314 篇爬虫资讯弃用(301 承接)
 
 ## 2. 项目结构

@@ -143,6 +143,7 @@ export async function buildLlmsIndex(): Promise<string> {
     "机器可读数据面(OpenAPI 3.1 契约;匿名 5000 请求/日;响应带 ETag,If-None-Match 未变回 304):",
     "",
     `- [OpenAPI 契约](${absoluteUrl("/api/v1/openapi.json")}):完整字段说明,可直接生成客户端`,
+    `- MCP 数据工具:POST ${absoluteUrl("/mcp")}(Streamable HTTP,免鉴权;工具 get_model_pricing / compare_model_pricing / get_index_daily;tools/call 每日 1000 次,与数据面分池),Claude/ChatGPT 等可直接挂载`,
     "- 牌价列表:GET /api/v1/pricing/models?provider=&modality=&unit=&cursor=&updated_since=(每家渠道一条报价,含计价口径句与逐字可抄 citation;游标翻页)",
     "- 单模型全量:GET /api/v1/pricing/models/{slug}(主报价 + 各渠道报价)",
     "- 智能指数:GET /api/v1/index/daily?from=&to=(每日指数序列 + 逐模型 ECI)",
