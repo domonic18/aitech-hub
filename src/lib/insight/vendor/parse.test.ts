@@ -122,6 +122,14 @@ const SITEMAP = `<?xml version="1.0" encoding="UTF-8"?>
   <url><loc>https://api-docs.deepseek.com/quick_start/pricing</loc></url>
 </urlset>`;
 
+const SITEMAP_TRAILING = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset>
+  <url><loc>https://api-docs.deepseek.com/news/news251017/</loc><changefreq>weekly</changefreq></url>
+  <url><loc>https://api-docs.deepseek.com/news/news260301/</loc><changefreq>weekly</changefreq></url>
+  <url><loc>https://api-docs.deepseek.com/news/news0915/</loc><changefreq>weekly</changefreq></url>
+  <url><loc>https://api-docs.deepseek.com/quick_start/pricing/</loc></url>
+</urlset>`;
+
 describe("parseDeepseekSitemap", () => {
   it("只取 news 文章,slug 解日期,按新→旧排序", () => {
     const items = parseDeepseekSitemap(SITEMAP, "https://api-docs.deepseek.com/sitemap.xml");
@@ -133,6 +141,19 @@ describe("parseDeepseekSitemap", () => {
     ]);
     expect(items[0].publishedAt?.toISOString().slice(0, 10)).toBe("2026-03-01");
     // 四位 slug 归 2025(建站年兜底)
+    expect(items[2].publishedAt?.toISOString().slice(0, 10)).toBe("2025-09-15");
+  });
+
+  it("URL 带尾斜杠照常命中(#346:官方 sitemap 全部带尾斜杠曾致解析 0 条)", () => {
+    const items = parseDeepseekSitemap(
+      SITEMAP_TRAILING,
+      "https://api-docs.deepseek.com/sitemap.xml",
+    );
+    expect(items).toHaveLength(3);
+    expect(items[0]).toMatchObject({
+      url: "https://api-docs.deepseek.com/news/news260301",
+    });
+    expect(items[0].publishedAt?.toISOString().slice(0, 10)).toBe("2026-03-01");
     expect(items[2].publishedAt?.toISOString().slice(0, 10)).toBe("2025-09-15");
   });
 });
