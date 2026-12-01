@@ -26,6 +26,7 @@ import {
   scheduleGithubTick,
   scheduleInsight,
   scheduleJobRunPurge,
+  scheduleGeoWeeklyReport,
   scheduleLeaderboardFxRefresh,
   scheduleMediaAudit,
   schedulePayReconcile,
@@ -131,6 +132,7 @@ async function main(): Promise<void> {
   await scheduleAnswerLogPurge();
   await scheduleAgentSessionPurge();
   await scheduleJobRunPurge();
+  await scheduleGeoWeeklyReport();
   await scheduleDbBackup();
   await scheduleXhsStateProbe();
   await scheduleEmbedReconcile();

@@ -295,6 +295,41 @@ CREATE TABLE stats_region_daily (
     PRIMARY KEY (stat_date, country, province)
 );
 
+-- agent 取数台账(GEO 第 3 周批,2026-11-30 迁移 20261130090000):牌价维度页 ×
+-- 命名爬虫的抓取账。为什么独立于 stats_geo_daily:那边 PK (date,surface,bot,post)
+-- 装不下「哪个模型」维度(加列=改 PK),而「agent 拉了 gpt-5.2 得 404」是扩源
+-- backlog 的唯一来源,必须有实体维度。只记命名爬虫(长尾 agent 与真人不可分,
+-- 宁缺勿滥——真人混入会污染扩源信号)
+CREATE TABLE stats_agent_daily (
+    stat_date    DATE NOT NULL,
+    agent        VARCHAR(50) NOT NULL,   -- 命名爬虫名(GPTBot/ClaudeBot/…)
+    surface      VARCHAR(20) NOT NULL,   -- model_page/provider_page/pricing_api/index_api/pricing_mcp
+    entity_kind  VARCHAR(20) NOT NULL,   -- model/provider/post/none
+    entity_key   VARCHAR(100) NOT NULL,  -- slug(归一后入库;拼错也留痕)
+    status_class VARCHAR(20) NOT NULL,   -- ok/not_found/error(DB 故障记 error,绝不冒充 not_found)
+    pv           BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (stat_date, agent, surface, entity_kind, entity_key, status_class)
+);
+CREATE INDEX idx_stats_agent_daily_stat_date ON stats_agent_daily (stat_date);
+
+-- 引用抽样台账(GEO 第 3 周批,同迁移):人在各 AI 平台问一遍、贴答案,服务端
+-- 确定性判定(未被引/被引引对/被引引错/口径错引)落行;同题同平台同日覆盖重跑。
+-- 判定锚现算(当天牌价事实),此处只存判定结果与依据
+CREATE TABLE stats_geo_citation_check (
+    id               BIGSERIAL PRIMARY KEY,
+    sample_date      DATE NOT NULL,
+    platform         VARCHAR(30) NOT NULL,   -- chatgpt/perplexity/doubao/yuanbao/kimi/metaso
+    question         VARCHAR(500) NOT NULL,  -- 抽样问题原文(判定按问题串对位)
+    cited            SMALLINT NOT NULL DEFAULT 0,
+    cited_url        VARCHAR(500),
+    correct          SMALLINT,               -- null=未被引或无判定锚,无从判起
+    competitor_cited VARCHAR(500),           -- 同时被引的其它站点
+    note             TEXT,                   -- 判定依据(人看的一行)
+    created_at       TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_stats_geo_citation_check_sample_date ON stats_geo_citation_check (sample_date);
+CREATE INDEX idx_stats_geo_citation_check_platform_sample_date ON stats_geo_citation_check (platform, sample_date);
+
 -- 旧 URL 301 映射(迁移脚本灌入;web legacy 路由 + Redis 缓存消费)
 CREATE TABLE legacy_url_map (
     old_path    VARCHAR(500) PRIMARY KEY,

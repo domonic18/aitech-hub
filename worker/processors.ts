@@ -51,6 +51,7 @@ import {
   QUEUE_SUMMARIZER,
   QUEUE_WECHAT_MP,
   STATS_JOB_AGENT_PURGE,
+  STATS_JOB_GEO_WEEKLY,
   STATS_JOB_PURGE,
   STATS_JOB_RUN_PURGE,
   STATS_JOB_USAGE_PURGE,
@@ -65,6 +66,7 @@ import { DISCOVERY_MAX_WORDS_PER_ROUND } from "../src/lib/discovery/constants";
 import { runBiliDiscovery } from "../src/lib/discovery/discover";
 import { runHotwordsDiscovery } from "../src/lib/discovery/hotwords";
 import { flushStatsBuffer } from "../src/lib/stats/flush";
+import { runGeoWeeklyReport } from "../src/lib/geo/weekly-report";
 import { purgeClickLogs } from "../src/lib/stats/clicks";
 import { purgeSearchLogs, purgeVisitLogs } from "../src/lib/stats/purge";
 import { purgeAiUsageOlderThan } from "../src/lib/ai/usage-log";
@@ -184,6 +186,11 @@ export const PROCESSORS: Record<string, Processor> = {
         logInfo("jobrun.purge", { ...summary });
       }
       return summary;
+    }
+    // GEO 周报(引用抽样 + agent 取数 + 扩源缺口 → 飞书卡片;GEO 第 3 周批)
+    if (job.name === STATS_JOB_GEO_WEEKLY) {
+      const r = await runGeoWeeklyReport();
+      return r;
     }
     const summary = await flushStatsBuffer();
     if (summary.keysFlushed > 0) {

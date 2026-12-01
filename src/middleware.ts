@@ -98,7 +98,10 @@ export async function middleware(req: NextRequest, event: NextFetchEvent): Promi
     if (geoSurface) {
       fireStatsBot(ua, JSON.stringify({ path: bare }), req.url, event);
     } else if (bot && !BOT_PATH_SKIP_RE.test(bare)) {
-      fireStatsBot(ua, "{}", req.url, event); // 已命名爬虫抓 HTML 页面(2026-10-07 方案B口径)
+      // 已命名爬虫抓 HTML 页面(2026-10-07 方案B口径)。带上 path:维度页的
+      // agent 台账要解析「它想抓哪个模型」(GEO 第 3 周批),端点侧按 path 分类,
+      // 不信任调用方声明的字符串
+      fireStatsBot(ua, JSON.stringify({ path: bare }), req.url, event);
     }
   }
 

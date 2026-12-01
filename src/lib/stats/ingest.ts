@@ -26,6 +26,7 @@ import { ingestInsightSignal } from "@/lib/insight/ingest";
 import { CITE_SOURCE_NAME, CITE_VALUE_AI } from "@/lib/seo/citation";
 import { ipRegionParts } from "./ip-region";
 import { geoPostIdOf, type GeoSurface } from "./geo";
+import type { AgentRequest, AgentStatusClass } from "./agent";
 import {
   BUFFER_TTL_SECONDS,
   POST_DEDUP_TTL_SECONDS,
@@ -229,8 +230,26 @@ export async function ingestGeoFetch(
     .exec();
 }
 
-// ── 内部工具 ────────────────────────────────────────────────────
+/**
+ * agent 取数入账(GEO 第 3 周批):维度页(模型/厂商)被 agent 抓取时记一格,
+ * 缓冲字段 `surface|agent|entityKind|entityKey|statusClass` → flush 落
+ * stats_agent_daily。
+ *
+ * 关键在 entityKey + statusClass:agent 拉了一个我们没有的模型 → 一条扩源需求。
+ * 只记 PV 不去重(抓取频次即信号)。
+ */
+export async function ingestAgentFetch(
+  req: AgentRequest,
+  agentName: string,
+  statusClass: AgentStatusClass,
+): Promise<void> {
+  const day = statsDay();
+  const key = bufferKey("agent", day);
+  const field = `${req.surface}|${agentName}|${req.entityKind}|${req.entityKey}|${statusClass}`;
+  await redis.pipeline().hincrby(key, field, 1).expire(key, BUFFER_TTL_SECONDS).exec();
+}
 
+// ── 内部工具 ────────────────────────────────────────────────────
 function hash16(s: string): string {
   return createHash("sha1").update(s).digest("hex").slice(0, 16);
 }
