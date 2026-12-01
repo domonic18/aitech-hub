@@ -295,6 +295,41 @@ CREATE TABLE stats_region_daily (
     PRIMARY KEY (stat_date, country, province)
 );
 
+-- agent 取数台账(GEO 第 3 周批,2026-11-30 迁移 20261130090000):牌价维度页 ×
+-- 命名爬虫的抓取账。为什么独立于 stats_geo_daily:那边 PK (date,surface,bot,post)
+-- 装不下「哪个模型」维度(加列=改 PK),而「agent 拉了 gpt-5.2 得 404」是扩源
+-- backlog 的唯一来源,必须有实体维度。只记命名爬虫(长尾 agent 与真人不可分,
+-- 宁缺勿滥——真人混入会污染扩源信号)
+CREATE TABLE stats_agent_daily (
+    stat_date    DATE NOT NULL,
+    agent        VARCHAR(50) NOT NULL,   -- 命名爬虫名(GPTBot/ClaudeBot/…)
+    surface      VARCHAR(20) NOT NULL,   -- model_page/provider_page/pricing_api/index_api/pricing_mcp
+    entity_kind  VARCHAR(20) NOT NULL,   -- model/provider/post/none
+    entity_key   VARCHAR(100) NOT NULL,  -- slug(归一后入库;拼错也留痕)
+    status_class VARCHAR(20) NOT NULL,   -- ok/not_found/error(DB 故障记 error,绝不冒充 not_found)
+    pv           BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (stat_date, agent, surface, entity_kind, entity_key, status_class)
+);
+CREATE INDEX idx_stats_agent_daily_stat_date ON stats_agent_daily (stat_date);
+
+-- 引用抽样台账(GEO 第 3 周批,同迁移):人在各 AI 平台问一遍、贴答案,服务端
+-- 确定性判定(未被引/被引引对/被引引错/口径错引)落行;同题同平台同日覆盖重跑。
+-- 判定锚现算(当天牌价事实),此处只存判定结果与依据
+CREATE TABLE stats_geo_citation_check (
+    id               BIGSERIAL PRIMARY KEY,
+    sample_date      DATE NOT NULL,
+    platform         VARCHAR(30) NOT NULL,   -- chatgpt/perplexity/doubao/yuanbao/kimi/metaso
+    question         VARCHAR(500) NOT NULL,  -- 抽样问题原文(判定按问题串对位)
+    cited            SMALLINT NOT NULL DEFAULT 0,
+    cited_url        VARCHAR(500),
+    correct          SMALLINT,               -- null=未被引或无判定锚,无从判起
+    competitor_cited VARCHAR(500),           -- 同时被引的其它站点
+    note             TEXT,                   -- 判定依据(人看的一行)
+    created_at       TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_stats_geo_citation_check_sample_date ON stats_geo_citation_check (sample_date);
+CREATE INDEX idx_stats_geo_citation_check_platform_sample_date ON stats_geo_citation_check (platform, sample_date);
+
 -- 旧 URL 301 映射(迁移脚本灌入;web legacy 路由 + Redis 缓存消费)
 CREATE TABLE legacy_url_map (
     old_path    VARCHAR(500) PRIMARY KEY,
@@ -450,6 +485,16 @@ CREATE TABLE legacy_url_map (
 - `model_pricing`(模型牌价):`vendor + model_key` 唯一;`currency`(CNY|USD,**随价格走**,防「¥ 数字配 $ 符号」的跨通道脏态)/`input_price`/`output_price` decimal(12,4)(每百万 tokens;null=未公布不臆测)/`free_tier?`/`context_window?`/`note`(溯源注记与「待复核」打标共用列)/`data_as_of`/`source_url`/`region`(cn|intl)/`status`(pending|enabled|disabled)/`sort_order`;索引 `(status, region, sort_order)`
 - `coding_plan`(Coding Plan 订阅套餐):`vendor + plan_name` 唯一;`monthly_fee`/`quarterly_fee`/`yearly_fee` decimal(12,2)(周期展示价,口径不归一随原文)/`billing_note?`(周期价格口径原文)/`benefits` jsonb(string[],官方页序)/`quota_desc`(额度口径原文)/`peak_rate?`/`off_peak_rate?`/`best_for?`/`note`/`data_as_of`/`source_url`/`status`/`sort_order`;索引 `(status, sort_order)`
 - **两表共有 `is_pinned boolean default false`**(M73,迁移 `20261114112350_pricing_is_pinned`):人工定稿闸 —— 采集能否覆盖**只看此列**,与 `status`(展示态)解耦。此前「终审行(enabled/disabled)采集不覆盖」这条规则借 `status` 表达,把「是否展示」与「是否人工定稿」挤进一列,于是「停用展示但希望价格跟随官方价」无法表达、过期价格只能人工改库(2026-11-14 用户纠正:这类问题该由后台界面提供入口,不该直改库)。落库规则(M73):行不存在→建 pending;`is_pinned=false`→刷新(**不论展示态**);`is_pinned=true`→不覆盖(人工定稿)。存量回填:`status='enabled'` 的行置 `is_pinned=true`(保持「采集不覆盖已展示价格」的现状语义),其余行 false。采集台账入日志 `pricing.curated_persisted`(`untouched`=因人工定稿未覆盖的行数,此前 tally 被丢弃、「采集成功但价格没变」在日志里看不出来)
+
+**`model_pricing.note` 的机器可解析子格式(GEO 第 2 周批,2026-11-30)**:`note` 是自由文本列,但
+积分/基准档类源(可灵、Vidu)在其中写一段**固定格式**的机器可读注记,读侧靠它还原「哪一档是基准档、
+用的哪个积分单价」——格式与解析器同文件(`src/lib/pricing/credit-note.ts`,采集器用 `formatCreditNote`
+写、读侧用 `parseCreditNote` 读,两侧共用一处定义,杜绝采集口径与展示口径漂移):
+
+`[官方页爬虫 YYYY-MM-DD] <模型原文名> · <档位标签>(<积分数> 积分/<单位>,1 积分 = <汇率> 元)`
+
+解析不中即返回 null(不当成基准档用);即便解析中,**基准档价 ≠ 行价时也一律降级**——说明口径已漂,
+宁可说得泛一点不可说错(见 `src/lib/pricing/facts.ts#deriveBasis`)
 
 **牌价归一层三表已落地(2026-11-15 M74 批A,迁移 `20261115114118_m74_pricing_schema`)**:
 

@@ -73,6 +73,8 @@ const GROUPS: ReadonlyArray<Group> = [
       { icon: "i-cloudserver", label: "数据中心", href: "/admin/data" },
       // 洞察中心(IA v5 板定):独立域(分析总览 + 发现),自数据壳迁出
       { icon: "i-aim", label: "洞察中心", href: "/admin/insight" },
+      // 引用抽样(GEO 第 3 周批):外部引用零观测,抽样是唯一的「引对了吗」来源
+      { icon: "i-search", label: "引用抽样", href: "/admin/geo/citations" },
     ],
   },
   {

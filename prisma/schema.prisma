@@ -421,6 +421,46 @@ model StatsGeoDaily {
   @@map("stats_geo_daily")
 }
 
+/// agent 取数台账(GEO 第 3 周批,2026-11-30):谁在抓、问什么、哪些没覆盖。
+/// 与 stats_geo_daily 的分工:geo_daily 是机器面 PV 总账(文章粒度),本表带
+/// **实体维度与状态维度**——agent 拉某个模型页拿到 404 = 一条扩源需求。
+/// status_class:ok=命中/not_found=该实体我们没有/error=其他;entity_kind:model/provider。
+/// 不落原始 IP、不落完整 UA(只落归一后的 agent 名,同 bots.ts 口径)。
+model StatsAgentDaily {
+  statDate    DateTime @map("stat_date") @db.Date
+  agent       String   @db.VarChar(50) // bots.ts 稳定名;unknown-agent=未识别 UA
+  surface     String   @db.VarChar(20) // model_page/provider_page/pricing_api/index_api/pricing_mcp
+  entityKind  String   @map("entity_kind") @db.VarChar(20) // model/provider/post/none
+  entityKey   String   @map("entity_key") @db.VarChar(100) // 模型/厂商 slug;无实体维度时空串
+  statusClass String   @map("status_class") @db.VarChar(20) // ok/not_found/error
+  pv          BigInt   @default(0)
+
+  @@id([statDate, agent, surface, entityKind, entityKey, statusClass])
+  @@index([statDate], map: "idx_stats_agent_daily_stat_date")
+  @@map("stats_agent_daily")
+}
+
+/// 引用抽样结果(GEO 第 3 周批):被引了吗、引的哪个 URL、说法对吗。
+/// 唯一的「引对了吗」来源——外部引用零观测,只能靠定期抽样人工/agent 采集答案后判定。
+/// cited:0/1;correct:null=未判定/0=说错(口径错引)/1=说对;competitor_cited 记同时被引的竞品域。
+/// 护栏:口径错引率必须被盯着,不能等口碑发酵。
+model StatsGeoCitationCheck {
+  id              BigInt   @id @default(autoincrement())
+  sampleDate      DateTime @map("sample_date") @db.Date
+  platform        String   @db.VarChar(30) // chatgpt/perplexity/doubao/yuanbao/kimi/metaso
+  question        String   @db.VarChar(500)
+  cited           Int      @default(0) // 0/1
+  citedUrl        String?  @map("cited_url") @db.VarChar(500) // 被引的我们的 URL
+  correct         Int?     @map("correct") // null=未判定;0/1=说法对否
+  competitorCited String?  @map("competitor_cited") @db.VarChar(500) // 同时被引的竞品域
+  note            String?  @db.Text
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([sampleDate], map: "idx_stats_geo_citation_check_sample_date")
+  @@index([platform, sampleDate], map: "idx_stats_geo_citation_check_platform_sample_date")
+  @@map("stats_geo_citation_check")
+}
+
 /// 站点总览:全站 PV/UV(requirement §3.5;beacon 上报 → Redis 缓冲 → worker 聚合)
 model StatsVisitDaily {
   statDate DateTime @id @map("stat_date") @db.Date
@@ -493,6 +533,7 @@ model StatsVisitLog {
   sourceClass String   @map("source_class") @db.VarChar(20) // direct/search/referral/ai
   sourceName  String   @map("source_name") @db.VarChar(50)
   visitorHash String   @map("visitor_hash") @db.VarChar(32) // sha256(salt+ip+ua) 前 32 位,不可逆
+  utmSource   String   @default("") @map("utm_source") @db.VarChar(20) // 引用回链标记(2026-11-29 GEO 批):citation 串 URL 带 ?c=ai → ai_cite;空串=无标记
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@index([createdAt(sort: Desc)], map: "idx_stats_visit_log_created_at")

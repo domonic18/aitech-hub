@@ -6,6 +6,7 @@ import { buildCompareGroups } from "@/lib/pricing/compare";
 import { listPublicPriceChanges } from "@/lib/pricing/changes-read";
 import { buildPricingJsonLd, type PricingCompareEntry } from "@/lib/pricing/jsonld";
 import { loadPricingLeaderboardPresence } from "@/lib/pricing/leaderboard-ref";
+import { modelPagePath } from "@/lib/pricing/paths";
 import { listPublicPricing } from "@/lib/pricing/read";
 
 /**
@@ -49,6 +50,7 @@ export default async function PricingPage(): Promise<React.ReactElement> {
   const jsonLd = buildPricingJsonLd(data, absoluteUrl(PAGE_PATH), {
     compare: compareEntries,
     leaderboard: leaderboardMap,
+    modelPageUrl: (slug) => absoluteUrl(modelPagePath(slug)),
   });
   return (
     <>

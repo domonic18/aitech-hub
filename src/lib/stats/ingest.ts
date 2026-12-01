@@ -23,8 +23,10 @@ import { logWarn } from "@/lib/logger";
 import { redis } from "@/lib/redis";
 import { parsePostSegment } from "@/lib/content/post-path";
 import { ingestInsightSignal } from "@/lib/insight/ingest";
+import { CITE_SOURCE_NAME, CITE_VALUE_AI } from "@/lib/seo/citation";
 import { ipRegionParts } from "./ip-region";
 import { geoPostIdOf, type GeoSurface } from "./geo";
+import type { AgentRequest, AgentStatusClass } from "./agent";
 import {
   BUFFER_TTL_SECONDS,
   POST_DEDUP_TTL_SECONDS,
@@ -61,6 +63,10 @@ export interface IngestInput {
   /** 在线用户展示标识(可选):登录用户传用户名/邮箱,未登录不传——presence 心跳
    * 落 IP(M28 批②增量,标识解析在路由侧) */
   presenceLabel?: string;
+  /** 引用回链标记(2026-11-29 GEO 批):citation 串 URL 带 ?c=ai,用户点进来
+   * 即带该标记 → 归因「被 AI 引用后回访」(比 referrer 更精确:referrer 只说明
+   * 「从 AI 界面点进来」,标记说明「AI 答案里引的是我们」) */
+  cite?: string;
 }
 
 export interface IngestResult {
@@ -86,7 +92,13 @@ export async function ingestView(input: IngestInput): Promise<IngestResult> {
   const isUvNew = uvNew === "OK";
   const isPageUvNew = pageUvNew === "OK";
 
-  const ref = classifyReferrer(input.referrer);
+  // 引用回链优先于 referrer 归类:带 ?c=ai 的访问是「AI 答案引我们后点进来」,
+  // 归到 ai/ai_cite 单列;无标记才按 referrer 归类(chatgpt/perplexity 等是
+  // 「从 AI 界面点进来」,不是同一件事)
+  const cited = input.cite === CITE_VALUE_AI;
+  const ref = cited
+    ? { sourceClass: "ai", sourceName: CITE_SOURCE_NAME }
+    : classifyReferrer(input.referrer);
   const client = parseClient(input.ua);
 
   // 键先取到局部:同一键既要写又要挂过期,分头拼字符串漏挂一个就是
@@ -133,6 +145,7 @@ export async function ingestView(input: IngestInput): Promise<IngestResult> {
         sourceClass: ref.sourceClass,
         sourceName: ref.sourceName.slice(0, SOURCE_NAME_MAX),
         visitorHash: vhash,
+        utmSource: cited ? CITE_SOURCE_NAME : "",
       },
     })
     .catch((e: unknown) => logWarn("stats.visit_log.failed", { error: e }));
@@ -217,8 +230,26 @@ export async function ingestGeoFetch(
     .exec();
 }
 
-// ── 内部工具 ────────────────────────────────────────────────────
+/**
+ * agent 取数入账(GEO 第 3 周批):维度页(模型/厂商)被 agent 抓取时记一格,
+ * 缓冲字段 `surface|agent|entityKind|entityKey|statusClass` → flush 落
+ * stats_agent_daily。
+ *
+ * 关键在 entityKey + statusClass:agent 拉了一个我们没有的模型 → 一条扩源需求。
+ * 只记 PV 不去重(抓取频次即信号)。
+ */
+export async function ingestAgentFetch(
+  req: AgentRequest,
+  agentName: string,
+  statusClass: AgentStatusClass,
+): Promise<void> {
+  const day = statsDay();
+  const key = bufferKey("agent", day);
+  const field = `${req.surface}|${agentName}|${req.entityKind}|${req.entityKey}|${statusClass}`;
+  await redis.pipeline().hincrby(key, field, 1).expire(key, BUFFER_TTL_SECONDS).exec();
+}
 
+// ── 内部工具 ────────────────────────────────────────────────────
 function hash16(s: string): string {
   return createHash("sha1").update(s).digest("hex").slice(0, 16);
 }

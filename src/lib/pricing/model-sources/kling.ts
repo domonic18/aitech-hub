@@ -15,6 +15,7 @@
 import * as cheerio from "cheerio";
 
 import { pushPrefillTier, type ModelPrefillRow, type ModelTierPrefill } from "../crawlers";
+import { formatCreditNote } from "../credit-note";
 import { normalizeModelKey } from "../normalize";
 import {
   creditsPerSecond,
@@ -103,7 +104,14 @@ export function parseKlingVideoPricing(
       inputPrice: null,
       outputPrice: toCny(entry.credits, creditCny),
       contextWindow: null,
-      note: `[官方页爬虫 ${day}] ${model} · ${entry.label}(${entry.credits} 积分/秒,1 积分 = ${creditCny} 元)`,
+      note: formatCreditNote({
+        day,
+        model,
+        label: entry.label,
+        credits: entry.credits,
+        per: "积分/秒",
+        rate: creditCny,
+      }),
       dataAsOf: now,
       sourceUrl,
       region: "cn",

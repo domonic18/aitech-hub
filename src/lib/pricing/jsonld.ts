@@ -103,10 +103,13 @@ export function buildPricingJsonLd(
   opts?: {
     compare?: PricingCompareEntry[];
     leaderboard?: Map<string, LeaderboardBadge[]>;
+    /** 模型页地址(绝对):档位明细在模型页,这里只给指针 */
+    modelPageUrl?: (slug: string) => string;
   },
 ): Record<string, unknown> {
   const compareMap = new Map((opts?.compare ?? []).map((c) => [c.key, c]));
   const leaderboardMap = opts?.leaderboard ?? new Map<string, LeaderboardBadge[]>();
+  const modelPageUrl = opts?.modelPageUrl;
   return {
     "@context": "https://schema.org",
     "@type": "ItemList",
@@ -126,6 +129,19 @@ export function buildPricingJsonLd(
             value: priceUnitDesc(m.priceUnit),
           },
         ];
+        // 档位价:本清单不摊开全部档位(数百行 × 十几档会让结构化数据膨胀到
+        // 几十 KB,反而稀释机器可读性),只给档位数与**模型页指针**——档位明细
+        // 在模型页,那里是这模型的专属数据表。
+        if (m.tiers.length > 0) {
+          props.push({ "@type": "PropertyValue", name: "档位数", value: `${m.tiers.length}` });
+        }
+        if (modelPageUrl !== undefined && m.modelDictKey !== null) {
+          props.push({
+            "@type": "PropertyValue",
+            name: "档位详情",
+            value: modelPageUrl(m.modelDictKey),
+          });
+        }
         if (m.contextWindow !== null) {
           props.push({ "@type": "PropertyValue", name: "上下文窗口", value: m.contextWindow });
         }

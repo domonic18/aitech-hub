@@ -22,6 +22,7 @@ import * as cheerio from "cheerio";
 import type { SnapshotSink } from "../../collect/snapshot-capture";
 import { snapshotHtml } from "../render-fetch";
 import { pushPrefillTier, type ModelPrefillRow, type ModelTierPrefill } from "../crawlers";
+import { formatCreditNote } from "../credit-note";
 import { normalizeModelKey } from "../normalize";
 import { resolutionRank } from "../resolution";
 
@@ -223,7 +224,14 @@ function rowOf(
     inputPrice: null,
     outputPrice: entry.credits * rate,
     contextWindow: null,
-    note: `[官方页爬虫 ${day}] ${model} · ${entry.label}(${entry.credits} ${per},1 积分 = ${rate} 元)`,
+    note: formatCreditNote({
+      day,
+      model,
+      label: entry.label,
+      credits: entry.credits,
+      per,
+      rate,
+    }),
     dataAsOf: now,
     sourceUrl,
     region: "cn",

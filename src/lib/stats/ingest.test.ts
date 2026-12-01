@@ -129,6 +129,25 @@ describe("ingestView 三闸与缓冲键形", () => {
     expect(redisMock.pipe.expire).toHaveBeenCalledTimes(6);
   });
 
+  it("引用回链标记 ?c=ai:归因 ai/ai_cite 并落 utm_source(优先于 referrer 归类)", async () => {
+    await ingestView(baseInput({ referrer: "https://chatgpt.com/", cite: "ai" }));
+    const refCalls = redisMock.pipe.hincrby.mock.calls.filter((c) =>
+      String(c[0]).startsWith("stats:buf:ref:"),
+    );
+    expect(refCalls.map((c) => c[1])).toEqual(["ai|ai_cite|pv", "ai|ai_cite|uv"]);
+    const row = prismaMock.statsVisitLog.create.mock.calls[0]?.[0].data;
+    expect(row.sourceClass).toBe("ai");
+    expect(row.sourceName).toBe("ai_cite");
+    expect(row.utmSource).toBe("ai_cite");
+  });
+
+  it("无引用标记:按 referrer 归类,utm_source 落空串", async () => {
+    await ingestView(baseInput());
+    const row = prismaMock.statsVisitLog.create.mock.calls[0]?.[0].data;
+    expect(row.sourceName).toBe("google");
+    expect(row.utmSource).toBe("");
+  });
+
   it("地区分布(方案①):解析到 → country|province 双写;解析不到 → 整键不写不挂 TTL", async () => {
     await ingestView(baseInput());
     const regionCalls = redisMock.pipe.hincrby.mock.calls.filter((c) =>

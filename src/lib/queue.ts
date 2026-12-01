@@ -116,6 +116,7 @@ export {
   DISCOVERY_HOTWORDS_CRON,
   EMBED_RECONCILE_CRON,
   ANSWER_LOG_PURGE_CRON,
+  GEO_WEEKLY_CRON,
   INSIGHT_DAILY_CRON,
   INSIGHT_EMBED_CRON,
   INSIGHT_FETCH_CRON,
@@ -170,6 +171,8 @@ export const STATS_JOB_USAGE_PURGE = "purge-usage-log";
 export const STATS_JOB_ANSWER_PURGE = "purge-answer-log";
 export const STATS_JOB_AGENT_PURGE = "purge-agent-session";
 export const STATS_JOB_RUN_PURGE = "purge-job-run";
+/** GEO 周报(引用抽样 + agent 取数 + 扩源缺口 → 飞书卡片;GEO 第 3 周批) */
+export const STATS_JOB_GEO_WEEKLY = "geo-weekly-report";
 
 /** db-backup 队列 job name 契约(run 为缺省路径;手动触发 scripts/ops/db-backup-trigger.ts 同名) */
 export const DB_BACKUP_JOB_RUN = "run";

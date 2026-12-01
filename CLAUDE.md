@@ -49,6 +49,40 @@
   经 MCP 健康域 `aiindex` 与前台滞后标记暴露——**数据脏了就修上游或修闸门,不许手工改数**;
   同域事件判分走 Jev(`score` 型问答的 `criteria` 是档位数组、应答 `score` 是档位下标不是百分制,
   形状错了会整批静默退化成规则兜底,见 arch/03 §2.4);
+  2026-11-30 增一条 GEO 口径红线:**对外的牌价措辞只有一处真相源**——事实卡、引用串
+  (citation)、API 字段三处必须**一字不差**,故三者同源于 `src/lib/pricing/facts.ts`
+  (`buildQuoteFacts` 出 `basisText`/`creditText`,`buildCitation` 出逐字可抄的整句),
+  **不许各写各的**;引用串带 `?c=ai` 回链标记(被引即带得回访问);**口径句不许说成
+  「起价/最低价」**——行价是**基准档价(基准能力 × 最低分辨率)**,认不出基准档就降级到
+  通用口径句,宁可泛一点不可说错(note 记的基准档价 ≠ 行价即判口径已漂,一律降级);
+  模型页/厂商页(`/pricing/model/[slug]`、`/pricing/provider/[slug]`)的 JSON-LD 用
+  **Product + 各家 Offer**、厂商页用 **Organization**——与 `/pricing/` 的 ItemList 口径
+  不同(那里冒充卖方有作弊信号,这里 Offer 的 seller 真的是该厂商);**薄页不进 sitemap**
+  (只有「完整档位 / 多家比价 / 降价史」这类独占数据表的页面才算实质页,防 doorway page);
+  2026-11-30 增一条 GEO 观测口径红线:**agent 取数台账与引用抽样是 GEO 的两块观测面,口径不许漂**——
+  agent 取数只记**维度页 × 命名爬虫**(`stats_agent_daily`;长尾 agent 与真人不可分,宁缺勿滥,
+  把真人记成 agent 会污染扩源信号);**slug 拼错也留痕**(status_class=not_found 是扩源 backlog
+  的唯一来源;有/无按页面读侧同一字典判定,DB 故障记 error 绝不冒充 not_found);引用抽样判定锚
+  **现算**(取当天牌价事实,不写死期望值,数据改了锚跟着改);**未被引或无判定锚时 correct 留 null**
+  (比价题拿「没说我们的价」判错会把护栏打爆);**口径错引单独盯**——基准档不是全档最低价时
+  答案说「起价/最低价」即错引(行价红线在观测侧的对偶);抽样结果走后台「引用抽样」页录入
+  (admin 会话守卫,PAT 不进),周报经 worker `geo-weekly-report`(周一 08:23)推飞书卡片,
+  错引率护栏 5%,超了先修口径冗余再加曝光;
+  2026-12-01 增一条 GEO 数据面口径红线:**/api/v1 是给 agent 的公开只读数据面,对外契约不用内部包络**——
+  直出 JSON + 标准 HTTP 状态码(200/304/404/429);**口径三处一字不差的红线延伸到 API**
+  (price_basis/citation 与事实卡同源 `facts.ts`,display_name 与页面同推导);
+  匿名日配额 5000(按 IP+UA 指纹计,不落明文 IP;Redis 抖动放行——护栏非计费),
+  ETag/304 省算力;**命名爬虫打数据面也入 stats_agent_daily**(pricing_api/index_api 面,
+  未知 slug 记 not_found 仍是扩源信号);robots 放开 /api/v1/,llms.txt 公告数据 API 与全部实质维度页
+  (薄页不进目录,sitemap 口径不变);
+  2026-12-01 增一条 GEO 公开 MCP 红线:**/mcp 是给 agent 的公开数据 MCP 端点,与 PAT 门禁的
+  /api/mcp 完全独立**——匿名免鉴权、只读三只工具(get_model_pricing / compare_model_pricing /
+  get_index_daily),写面绝不开放;取数全走 v1 同一读侧(citation/口径句与事实卡一字不差);
+  tools/call 匿名日配额 1000(v1:mcp-quota 池,与数据面 5000 分池;握手不计配额;
+  Redis 抖动放行),**/mcp 上全是 agent**(POST-only 机器端点)——每次工具调用记
+  stats_agent_daily(牌价工具记 pricing_mcp 面、指数工具记 index_api 面;命名爬虫用 bots.ts
+  稳定名,其余取 UA 产品 token,提不出记 unknown-agent;未知 slug 记 not_found 仍是扩源信号);
+  llms.txt 公告端点与工具;
   154 篇原创文章及其引用图片全量迁移;3314 篇爬虫资讯弃用(301 承接)
 
 ## 2. 项目结构
