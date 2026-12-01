@@ -82,6 +82,10 @@ export const AI_INDEX_ECI_CRON = "7 5 * * *";
  *  当天能力基线用刚落库的那份) */
 export const AI_INDEX_AGG_CRON = "17 5 * * *";
 
+/** GEO 周报 每周一 08:23(引用抽样 + agent 取数 + 扩源缺口 → 飞书卡片;
+ *  周报是抽样闭环的出口,周一早上发,周末跑完的抽样正好进这张卡) */
+export const GEO_WEEKLY_CRON = "23 8 * * 1";
+
 /** 任务域(颜色为设计令牌原值,globals.css 同源;色点/日历 chip 共用) */
 export type ScheduleCategory = "insight" | "discovery" | "process" | "ops";
 
@@ -272,6 +276,14 @@ export const SCHEDULE_REGISTRY: CronScheduleDef[] = [
     desc: "新闻打分台账 → 冲击分 → 智能指数日表(近 30 天重算)",
     cron: AI_INDEX_AGG_CRON,
     category: "process",
+  },
+  {
+    key: "geo-weekly-report",
+    jobRunKey: "stats/geo-weekly-report",
+    label: "GEO 周报",
+    desc: "引用抽样 + agent 取数 + 扩源缺口 → 飞书卡片(错引率护栏)",
+    cron: GEO_WEEKLY_CRON,
+    category: "ops",
   },
 ];
 

@@ -181,13 +181,14 @@ export interface ProviderPageData {
 }
 
 /**
- * 进 sitemap 的模型页 slug 清单。
+ * 全部可服务的模型页 slug(**不限实质页**)。
  *
- * 只收**有独有数据表**的模型(完整档位 / 多家比价 / 降价史)——一条数据都没有的
- * 模型页与 /pricing/ 的筛选态无异,那正是 doorway page(防判据只有这一条)。
+ * 与 listModelPageSlugs 的差别:那一份是「进 sitemap 的清单」(只收有独有数据表的),
+ * 这一份是「这个模型我们到底有没有」——agent 面判 404/命中用它:一个没有档位、
+ * 只有一家的模型页照样是真实页面,拿 sitemap 清单去判会把它误报成 404。
  */
-export async function listModelPageSlugs(): Promise<string[]> {
-  const [pricing, changes] = await Promise.all([listPublicPricing(), listPublicPriceChanges()]);
+export async function listAllModelSlugs(): Promise<string[]> {
+  const pricing = await listPublicPricing();
   const dictKeys = new Set<string>();
   for (const row of pricing.models) {
     if (row.modelDictKey !== null) dictKeys.add(row.modelDictKey);
@@ -204,9 +205,20 @@ export async function listModelPageSlugs(): Promise<string[]> {
     // 未归一进字典的行:归一键已被字典占用时并入那个模型,否则自立一页
     if (!dictKeys.has(normalized)) slugs.add(normalized);
   }
+  return [...slugs].sort();
+}
+
+/**
+ * 进 sitemap 的模型页 slug 清单。
+ *
+ * 只收**有独有数据表**的模型(完整档位 / 多家比价 / 降价史)——一条数据都没有的
+ * 模型页与 /pricing/ 的筛选态无异,那正是 doorway page(防判据只有这一条)。
+ */
+export async function listModelPageSlugs(): Promise<string[]> {
+  const [pricing, changes] = await Promise.all([listPublicPricing(), listPublicPriceChanges()]);
   const changedKeys = new Set(changes.items.map((c) => c.modelKey));
   const out: string[] = [];
-  for (const slug of slugs) {
+  for (const slug of await listAllModelSlugs()) {
     const rows = rowsOfModel(pricing.models, slug);
     if (rows.length === 0) continue;
     const hasChanges = rows.some((r) => changedKeys.has(r.modelKey));

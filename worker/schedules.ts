@@ -22,6 +22,7 @@ import {
   DISCOVERY_JOB_HOTWORDS,
   EMBED_JOB_RECONCILE,
   EMBED_RECONCILE_CRON,
+  GEO_WEEKLY_CRON,
   GITHUB_JOB_TICK,
   INSIGHT_DAILY_CRON,
   INSIGHT_EMBED_CRON,
@@ -53,6 +54,7 @@ import {
   QUEUE_STATS,
   STATS_JOB_AGENT_PURGE,
   STATS_JOB_FLUSH,
+  STATS_JOB_GEO_WEEKLY,
   STATS_JOB_PURGE,
   STATS_JOB_RUN_PURGE,
   STATS_JOB_USAGE_PURGE,
@@ -87,6 +89,20 @@ export async function scheduleStatsFlush(): Promise<void> {
       name: STATS_JOB_FLUSH,
       data: {},
       opts: schedulerOpts(100),
+    },
+  );
+}
+
+/** GEO 周报(每周一 08:23):引用抽样 + agent 取数 + 扩源缺口 → 飞书卡片 */
+export async function scheduleGeoWeeklyReport(): Promise<void> {
+  const queue = getQueue(QUEUE_STATS);
+  await queue.upsertJobScheduler(
+    "geo-weekly-report",
+    { pattern: GEO_WEEKLY_CRON, tz: SITE_TZ },
+    {
+      name: STATS_JOB_GEO_WEEKLY,
+      data: {},
+      opts: schedulerOpts(7),
     },
   );
 }

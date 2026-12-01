@@ -11,6 +11,12 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { logError } from "@/lib/logger";
 import { redis } from "@/lib/redis";
+import {
+  isAgentStatusClass,
+  isAgentSurface,
+  type AgentStatusClass,
+  type AgentSurface,
+} from "./agent";
 import { isGeoSurface, type GeoSurface } from "./geo";
 import {
   BUFFER_SCAN_MATCH,
@@ -109,6 +115,9 @@ async function applyBufferKey(key: string, fields: Record<string, string>): Prom
     }
     case "geo":
       await upsertGeo(buf.day, fields);
+      return 0;
+    case "agent":
+      await upsertAgent(buf.day, fields);
       return 0;
     case "region":
       await upsertRegion(buf.day, fields);
@@ -214,6 +223,38 @@ async function upsertGeo(day: string, fields: Record<string, string>): Promise<v
       VALUES (${day}::date, ${r.surface}, ${r.botName.slice(0, 50)}, ${r.postId.slice(0, 20)}, ${r.pv})
       ON CONFLICT (stat_date, surface, bot_name, post_id)
       DO UPDATE SET pv = stats_geo_daily.pv + EXCLUDED.pv`,
+    ),
+  );
+}
+
+/**
+ * agent 取数台账(GEO 第 3 周批):缓冲字段
+ * `surface|agent|entityKind|entityKey|statusClass`,维度与状态类经类型收窄防脏键。
+ */
+async function upsertAgent(day: string, fields: Record<string, string>): Promise<void> {
+  const rows = Object.entries(fields)
+    .map(([k, v]) => {
+      const [surface, agent, entityKind, entityKey, statusClass] = k.split("|");
+      return { surface, agent, entityKind, entityKey, statusClass, pv: num(v) };
+    })
+    .filter(
+      (r): r is typeof r & { surface: AgentSurface; statusClass: AgentStatusClass } =>
+        r.surface !== undefined &&
+        isAgentSurface(r.surface) &&
+        r.statusClass !== undefined &&
+        isAgentStatusClass(r.statusClass) &&
+        !!r.agent &&
+        r.pv > 0,
+    );
+  if (rows.length === 0) return;
+  await prisma.$transaction(
+    rows.map(
+      (r) => prisma.$executeRaw`
+      INSERT INTO stats_agent_daily (stat_date, agent, surface, entity_kind, entity_key, status_class, pv)
+      VALUES (${day}::date, ${r.agent.slice(0, 50)}, ${r.surface}, ${(r.entityKind ?? "none").slice(0, 20)},
+              ${(r.entityKey ?? "").slice(0, 100)}, ${r.statusClass}, ${r.pv})
+      ON CONFLICT (stat_date, agent, surface, entity_kind, entity_key, status_class)
+      DO UPDATE SET pv = stats_agent_daily.pv + EXCLUDED.pv`,
     ),
   );
 }
