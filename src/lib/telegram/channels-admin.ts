@@ -11,7 +11,7 @@ import { isP2002, prisma } from "../db";
 import { logger } from "../logger";
 import { CRAWL_JOB_SOURCE, getQueue, QUEUE_CRAWLER } from "../queue";
 import { sortVendorItems } from "../insight/vendor/parse";
-import { fetchVendorList, resolveVendorDef, type VendorDef } from "../insight/vendor/registry";
+import { discoverVendorItems, resolveVendorDef, type VendorDef } from "../insight/vendor/registry";
 import { previewCommunityItems } from "../insight/community/crawl";
 import { resolveCommunityDef } from "../insight/community/registry";
 import {
@@ -335,7 +335,8 @@ async function fetchDebugItems(
   boardDef: LeaderboardDef | null,
 ): Promise<Array<{ title: string; url: string; publishedAt: Date | null }>> {
   if (vendorDef !== null) {
-    return sortVendorItems(vendorDef.parse(await fetchVendorList(vendorDef, src.url), src.url));
+    // 与真实采集同一条发现链:调试看到的 = 调度跑到的(含兜底命中的真实条目)
+    return sortVendorItems((await discoverVendorItems(vendorDef, src.url)).items);
   }
   if (boardDef !== null) {
     const raw = await fetchLeaderboardList(boardDef, src.url);

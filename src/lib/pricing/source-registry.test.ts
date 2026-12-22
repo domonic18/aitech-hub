@@ -72,6 +72,11 @@ vi.mock("../collect/snapshot-store", () => ({
   isCosSnapshotConfigured: () => false,
 }));
 
+// 退避(5s)在 fetch-with-retry 自己的单测覆盖;这里直通 fetch,免得测试真睡
+vi.mock("@/lib/net/fetch-with-retry", () => ({
+  fetchWithRetry: (url: string, init?: RequestInit) => fetch(url, init),
+}));
+
 import { SOURCE_DEFS, runPricingSourceCrawl, syncPricingChannels } from "./source-registry";
 
 const NOW = new Date("2026-10-29T00:00:00Z");

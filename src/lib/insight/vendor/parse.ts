@@ -1,11 +1,11 @@
 /**
- * 厂商动态列表解析(M58 批②,纯函数可单测):三种取数形态 → 统一条目。
+ * 厂商动态列表解析(M58 批②,纯函数可单测):取数形态 → 统一条目。
  * - rss:RSS 2.0 / Atom(fast-xml-parser,复用电报适配器解析器);
- * - html:服务端渲染的列表页按卡片正则取(title/url/摘要/日期);
- * - sitemap:静态 sitemap.xml 取 /news/ 文章(日期编码在 slug,标题留空由抽取
- *   阶段抓正文补齐)。
- * 只做格式转换——去重/入库/抽取在 crawl.ts / extract.ts;解析不出条目视为
- * 契约漂移,由上游计源失败(不静默空跑)。
+ * - html:服务端渲染的列表页按卡片正则取(title/url/摘要/日期)——**专用解析器
+ *   是精度路径不是存在性闸门**:返回 0 条由发现链(registry)切下一条通道;
+ * - sitemap:静态 sitemap.xml(DeepSeek 专用版日期编码在 slug;通用版按路径判据收);
+ * - generic:通用文章链接抽取(发现链末位兜底,不认卡片结构)。
+ * 只做格式转换——去重/入库/抽取在 crawl.ts / extract.ts。
  */
 import { parseFeed } from "../../telegram/adapters/rss";
 import { canonicalUrl, decodeHtmlEntities, stripHtml } from "../../telegram/normalize";
@@ -95,10 +95,16 @@ export function parseAnthropicNews(html: string, baseUrl: string): VendorItem[] 
   return normalizeItems(items);
 }
 
-/** Kimi 博客列表(服务端渲染):<a href="/blog/<slug>">标题</a>;列表无日期 */
+/** Kimi 博客列表(服务端渲染):<a href="/blog/<slug>">标题</a>;列表无日期。
+ * 2026-12-16 改版(#359):锚点整体切到 `/en/blog/<slug>`(无前缀形态仍 200,
+ * 但 308 到 /en/)——href 正则**放行可选两字母 locale 段并归一回无前缀**:
+ * URL 是 seen 标记与事件 dedupeKey 的锚,跟着站点 locale 漂会把同一篇当新文章
+ * 重抽。红线:href/loc 正则不锚死尾斜杠与 locale 前缀(#346 同款教训)。 */
 export function parseKimiBlog(html: string, baseUrl: string): VendorItem[] {
   const items: VendorItem[] = [];
-  for (const m of html.matchAll(/<a[^>]*href="(\/blog\/[a-z0-9-]+)"[^>]*>([\s\S]*?)<\/a>/g)) {
+  for (const m of html.matchAll(
+    /<a[^>]*href="(?:\/[a-z]{2})?(\/blog\/[a-z0-9-]+)"[^>]*>([\s\S]*?)<\/a>/g,
+  )) {
     const title = stripHtml(decodeHtmlEntities(m[2]));
     if (title === "") continue;
     items.push({
@@ -146,6 +152,85 @@ function validDate(year: number, month: number, day: number): Date | null {
     return null;
   }
   return d;
+}
+
+/** ISO 时间 → Date;缺省/非法 null */
+function parseIsoDate(text: string | undefined): Date | null {
+  if (text === undefined) return null;
+  const d = new Date(text);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** 通用 sitemap → 条目(发现链兜底通道,2026-12-22):pathname 命中 pathPattern 的
+ * <loc> 全收,<lastmod> 作发布日(改动时间,新→旧排序够用;精确日期由抽取阶段
+ * 从正文定),标题留空由抽取阶段补。sitemapindex(索引文件)没有 <url> 条目 →
+ * 0 条,交给链上下一条。 */
+export function parseVendorSitemap(
+  xml: string,
+  baseUrl: string,
+  pathPattern: RegExp,
+): VendorItem[] {
+  const items: VendorItem[] = [];
+  for (const block of xml.matchAll(/<url>([\s\S]*?)<\/url>/g)) {
+    const loc = /<loc>\s*([^<]+?)\s*<\/loc>/.exec(block[1])?.[1];
+    if (loc === undefined) continue;
+    const url = absolute(baseUrl, loc);
+    if (url === "") continue;
+    let pathname = "";
+    try {
+      pathname = new URL(url).pathname;
+    } catch {
+      continue;
+    }
+    if (!pathPattern.test(pathname)) continue;
+    items.push({
+      title: "",
+      url,
+      publishedAt: parseIsoDate(/<lastmod>\s*([^<]+?)\s*<\/lastmod>/.exec(block[1])?.[1]),
+      summary: "",
+    });
+  }
+  return sortVendorItems(normalizeItems(items));
+}
+
+/** 列表页常见的非文章路径(分页/标签/分类/作者):通用抽取显式排除 */
+const NON_ARTICLE_PATH_RE = /\/(?:page\/\d+|tags?|category|categories|author|authors)(?:\/|$)/;
+
+/** 通用文章链接抽取(发现链末位兜底,2026-12-22;搜索引擎「通用抽取、降级不判死」
+ * 口径):同源 <a href> 的 pathname 命中 pathPattern 即收,锚文本作标题(可空),
+ * 排除查询串与分页/标签路径。不认卡片结构——页面改版只要文章链接还在就兜得住,
+ * 精度(日期/摘要)不如专用解析器,故只做兜底。 */
+export function parseArticleLinks(
+  html: string,
+  baseUrl: string,
+  pathPattern: RegExp,
+): VendorItem[] {
+  let origin = "";
+  try {
+    origin = new URL(baseUrl).origin;
+  } catch {
+    return [];
+  }
+  const items: VendorItem[] = [];
+  for (const m of html.matchAll(/<a[^>]*\shref="([^"#]+)"[^>]*>([\s\S]*?)<\/a>/g)) {
+    const href = m[1];
+    let u: URL;
+    try {
+      u = new URL(href, baseUrl);
+    } catch {
+      continue;
+    }
+    if (u.origin !== origin || u.search !== "") continue;
+    const pathname = u.pathname.replace(/\/$/, "");
+    if (!pathPattern.test(pathname) || NON_ARTICLE_PATH_RE.test(pathname)) continue;
+    items.push({
+      title: stripHtml(decodeHtmlEntities(m[2])),
+      url: absolute(baseUrl, href),
+      publishedAt: null,
+      summary: "",
+    });
+  }
+  return normalizeItems(items);
 }
 
 /** "Oct 26, 2026" → Date(UTC);解析失败 null */

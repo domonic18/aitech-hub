@@ -34,6 +34,8 @@ export function describeCrawlError(err: unknown): string {
     const label = CAUSE_CODE_LABELS[code];
     if (label) return `${base}:${label}(${code})`;
     if (code) return `${base}:${code} ${cause.message}`;
+    // 包装层文案已含根因原文(如「;已标待复核 N 行」后缀的编排层重抛)→ 不再复读
+    if (cause.message === "" || base.includes(cause.message)) return base;
     return `${base}:${cause.message}`;
   }
   return base;

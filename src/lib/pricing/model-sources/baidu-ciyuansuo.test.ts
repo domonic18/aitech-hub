@@ -11,6 +11,7 @@ const snapshotMock = vi.hoisted(() => vi.fn());
 vi.mock("../render-fetch", () => ({ snapshotHtml: snapshotMock }));
 vi.mock("@/lib/logger", () => ({ logWarn: vi.fn() }));
 
+import { classifyCrawlError } from "../../collect/crawl-errors";
 import {
   buildCiyuansuoRows,
   CYSUO_MARKET_URL,
@@ -234,14 +235,30 @@ describe("三段式编排(mock snapshotHtml)", () => {
     expect(glmPage2).toBe(true);
   });
 
-  it("零行 → 源失败(上抛)", async () => {
+  it("零行 → 源失败(上抛):逐页错按类汇总(#360)", async () => {
     snapshotMock.mockImplementation(async (url: string) => {
       if (url.endsWith("/providers"))
         return { html: fx("cysuo-providers-dir.html"), httpStatus: 200 };
       throw new Error("boom");
     });
     await expect(fetchCiyuansuo(CYSUO_MARKET_URL, undefined, NOW, { gapMs: 0 })).rejects.toThrow(
-      /模型枚举为空|全量解析失败/,
+      /词元所供应方页全部失败\(24 页:内部错误×24\)/,
     );
+  });
+
+  it("供应方页全被网络瞬态打穿 → 保留瞬态类(可判等自愈,不误判改版)", async () => {
+    snapshotMock.mockImplementation(async (url: string) => {
+      if (url.endsWith("/providers"))
+        return { html: fx("cysuo-providers-dir.html"), httpStatus: 200 };
+      throw new TypeError("fetch failed", {
+        cause: Object.assign(new Error("connect timeout"), { code: "UND_ERR_CONNECT_TIMEOUT" }),
+      });
+    });
+    const err = await fetchCiyuansuo(CYSUO_MARKET_URL, undefined, NOW, { gapMs: 0 }).catch(
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toContain("网络瞬态×24");
+    expect(classifyCrawlError(err)).toBe("transient-network");
   });
 });

@@ -1,12 +1,14 @@
 /**
  * 厂商动态采集编排(M58 批②,data-expansion-plan §5.1):crawlSource type=vendor
  * 分发入口。复用统一调度/健康度/限频/快照——本模块只做三件事:
- * 1. 取列表原文 → SourceCapture 落档(解析之前落盘,改版当天有证据);
- * 2. def.parse → 统一条目,单轮 ≤20;
+ * 1. 沿发现链取列表原文(每条通道的原文都落 SourceCapture,解析之前落盘,改版当天有证据);
+ * 2. 统一条目,单轮 ≤20;
  * 3. Redis 已处理标记(NX 抢占)→ 逐条入事件抽取队列(正文抓取/LLM 在 extract.ts)。
  *
- * 失败语义:取数/解析失败抛错 → crawlSource 通用 catch 记 consecutiveFails/
- * 健康度;抽取出错**不**回写源健康度(抓取成功即健康,方案 §5.2 失败隔离)。
+ * 失败语义:全链失败才抛错 → crawlSource 通用 catch 记 consecutiveFails/健康度;
+ * 首选通道 0 条而兜底命中 = 降级成功,记 crawler.vendor_fallback 不计失败(2026-12-22);
+ * 解析类失败(parse-drift)附漂移诊断(对比上次成功快照,见 collect/drift-diagnosis)。
+ * 抽取出错**不**回写源健康度(抓取成功即健康,方案 §5.2 失败隔离)。
  * 随机 job id:去重靠 Redis 标记 + insight_entity_event.dedupeKey 双保险,不用确定性
  * jobId——BullMQ 保留窗口内同 id 会被静默丢弃(已知陷阱)。
  */
@@ -18,6 +20,8 @@ import { INSIGHT_JOB_EXTRACT_EVENT, QUEUE_INSIGHT, getQueue } from "@/lib/queue"
 import { redis } from "@/lib/redis";
 
 import { CRAWL_SOURCE_TYPE_VENDOR, VENDOR_CRAWL_INTERVAL_MIN } from "../../collect/constants";
+import { ParseDriftError, classifyCrawlError } from "../../collect/crawl-errors";
+import { diagnoseDrift } from "../../collect/drift-diagnosis";
 import { SourceCapture } from "../../collect/snapshot-capture";
 import { VENDOR_SEEN_TTL_SEC } from "./constants";
 import type { VendorItem } from "./parse";
@@ -25,7 +29,7 @@ import { sortVendorItems } from "./parse";
 import {
   VENDOR_DEFS,
   VENDOR_MAX_ITEMS,
-  fetchVendorList,
+  discoverVendorItems,
   resolveVendorDef,
   type VendorDef,
 } from "./registry";
@@ -113,16 +117,25 @@ export async function runVendorSourceCrawl(
     throw new Error(`vendor 渠道 config.vendorKey 未注册(源 id=${source.id})`);
   }
   const capture = new SourceCapture(source.id, source.url);
+  const raws = new Map<string, string>();
   try {
-    const raw = await fetchVendorList(def, source.url);
-    await capture.capture({ tab: "feed", html: raw, httpStatus: 200 });
-    // 发布日倒序后再截断:升序 feed / 无日期列表都按最新优先取
-    const items = sortVendorItems(def.parse(raw, source.url)).slice(0, VENDOR_MAX_ITEMS);
-    if (items.length === 0) {
-      // 页面改版与真空列表同态;原文已落档,计源失败让健康度变红等人工介入
-      await capture.finish("empty", 0);
-      throw new Error(`${def.label} 列表解析 0 条(疑似页面改版,快照可回溯)`);
+    const found = await discoverVendorItems(def, source.url, {
+      onRaw: async (tab, html) => {
+        raws.set(tab, html);
+        await capture.capture({ tab, html, httpStatus: 200 });
+      },
+    });
+    if (found.viaFallback) {
+      logger.warn({
+        event: "crawler.vendor_fallback",
+        sourceId: source.id,
+        vendorKey: def.key,
+        strategy: found.strategy,
+        kind: def.strategies[found.strategy]?.kind,
+      });
     }
+    // 发布日倒序后再截断:升序 feed / 无日期列表都按最新优先取(发现链保证 ≥1 条)
+    const items = sortVendorItems(found.items).slice(0, VENDOR_MAX_ITEMS);
     let queued = 0;
     for (const item of items) {
       if (!(await acquireSeen(def.key, item.url))) continue;
@@ -132,8 +145,17 @@ export async function runVendorSourceCrawl(
     await capture.finish("success", items.length);
     return { ok: true, fetched: items.length, queued };
   } catch (e) {
-    await capture.finish("failed", null, e instanceof Error ? e.message : String(e));
-    throw e; // RateLimitedError 需原样上抛(crawlSource 识别后顺延不记失败)
+    const original = e instanceof Error ? e.message : String(e);
+    // 改版类失败附漂移诊断(首选 feed 原文 vs 上次成功快照);网络/限频类原样上抛
+    const primary = raws.get("feed");
+    const drift =
+      primary !== undefined && classifyCrawlError(e) === "parse-drift"
+        ? await diagnoseDrift(source.id, "feed", primary)
+        : null;
+    const message = drift === null ? original : `${original};${drift}`;
+    await capture.finish("failed", null, message);
+    if (drift === null) throw e; // RateLimitedError/瞬态需原样上抛(crawlSource 识别后顺延/不计失败)
+    throw new ParseDriftError(message, { cause: e });
   }
 }
 

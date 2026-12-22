@@ -5,7 +5,9 @@
  * 失败语义:爬取单源失败自吞(编排层收尾),失败源旧数据按 sourceUrl 圈定
  * note 打「待复核」标,整 job 上抛 job_run 记 failed 连败可见,不静默腐烂。
  */
+import { CrawlHttpError, labelCrawlError } from "../collect/crawl-errors";
 import type { SnapshotSink } from "../collect/snapshot-capture";
+import { fetchWithRetry } from "../net/fetch-with-retry";
 import { formatContextTokens, parseContextTokens } from "./context";
 
 /** 价格档位(阶梯/缓存/峰谷/模态);null = 该档不适用(如缓存档无输出价) */
@@ -262,7 +264,9 @@ export interface ModelSourceResult {
 }
 
 /** 单模型源取数+解析(static 型直取;编排层按渠道逐个调,失败自吞)。
- * 快照在解析之前落(sink):改版当天的原文恰恰是最需要的证据。 */
+ * 快照在解析之前落(sink):改版当天的原文恰恰是最需要的证据。
+ * 取数走 fetchWithRetry(网络瞬态/5xx 轮内重试一次,#357);error 带
+ * 「[分类]」前缀——本函数把错误拍平成字符串,分类随文案走(下游按前缀回判)。 */
 export async function crawlModelSource(
   kind: string,
   url: string,
@@ -272,16 +276,16 @@ export async function crawlModelSource(
 ): Promise<ModelSourceResult> {
   try {
     if (kind !== "static") throw new Error(`模型源不支持 kind=${kind}(仅 static)`);
-    const res = await fetch(url, { cache: "no-store" });
+    const res = await fetchWithRetry(url, { cache: "no-store" });
     const html = await res.text();
     await sink?.({ tab: "page", html, httpStatus: res.status });
-    if (!res.ok) throw new Error(`http ${res.status}`);
+    if (!res.ok) throw new CrawlHttpError(res.status);
     return { ok: true, rows: parse(html, url, now) };
   } catch (e) {
     return {
       ok: false,
       rows: [],
-      error: e instanceof Error ? e.message : String(e),
+      error: labelCrawlError(e, e instanceof Error ? e.message : String(e)),
     };
   }
 }
