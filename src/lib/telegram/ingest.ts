@@ -28,6 +28,7 @@ import {
   CRAWL_SOURCE_TYPE_SOCIAL_VIDEO,
   CRAWL_SOURCE_TYPE_VENDOR,
 } from "../collect/constants";
+import { classifyCrawlError, labelCrawlError } from "../collect/crawl-errors";
 import { CRAWL_MAX_ITEMS_PER_RUN } from "./constants";
 import {
   matchBlocklist,
@@ -225,7 +226,8 @@ export async function crawlSource(sourceId: number): Promise<CrawlOutcome> {
     return outcome;
   } catch (err) {
     // 供应方限频(如机器之心免费档 1 次/60min):非渠道故障,不记失败只顺延
-    if (err instanceof RateLimitedError) {
+    // (类型实例与 [分类]=限频 同判——牌价 429 经编排层包装后只剩分类可依)
+    if (err instanceof RateLimitedError || classifyCrawlError(err) === "rate-limited") {
       await prisma.crawlSource.update({
         where: { id: source.id },
         data: { lastRunAt: now, nextRunAt: nextRunAt(source.crawlIntervalMin, now) },
@@ -247,19 +249,24 @@ export async function crawlSource(sourceId: number): Promise<CrawlOutcome> {
             : CRAWL_SOURCE_STATUS_DEGRADED,
       },
     });
-    // 结构化日志先记(渠道/根因/连败数,事件不含 URL 防 token 泄漏),再包装上抛:
+    // 结构化日志先记(渠道/根因/分类/连败数,事件不含 URL 防 token 泄漏),再包装上抛:
     // undici "fetch failed" 原文无渠道无根因,BullMQ failedReason 与后台「最近错误」
-    // 都吃这段人话(2026-10-07 验收反馈问题1)
+    // 都吃这段人话(2026-10-07 验收反馈问题1);分类前缀让巡检一眼分清
+    // 「网络瞬态等自愈」还是「疑似改版要人修」(2026-12-22 L0)
     const reason = describeCrawlError(err);
+    const failClass = classifyCrawlError(err);
     logger.warn({
       event: "crawler.source_failed",
       sourceId: source.id,
       name: source.name,
       type: source.type,
       fails,
+      failClass,
       reason: reason.slice(0, 200),
     });
-    throw new Error(`[渠道 ${source.name} #${source.id}] ${reason}`, { cause: err });
+    throw new Error(`[渠道 ${source.name} #${source.id}] ${labelCrawlError(err, reason)}`, {
+      cause: err,
+    });
   }
 }
 

@@ -280,6 +280,34 @@
 - **合规**:遵守 robots.txt 与 UA 规范;社区/评论只做聚合,不做个人画像;
   对外数据服务前另行合规评审。
 
+### 4.1 采集失败分层与鲁棒性(2026-12-22)
+
+学搜索引擎的容错分层 L0–L4(L5 LLM 兜底与 #358 归属聚合暂缓):
+
+- **L0 失败分类**(`src/lib/collect/crawl-errors.ts`,单一出处):五类——
+  `transient-network`(连接超时/重置/5xx/渲染超时,轮内重试一次)/
+  `rate-limited`(429,顺延不记失败)/ `http-permanent`(4xx/TLS)/
+  `parse-drift`(页面取到了但解析 0 条,**永不重试**)/ `internal`。
+  沿 cause 链先认类型化错误,裸 Error 按文案兜底;`labelCrawlError` 的 `[分类]`
+  前缀随 message 流过字符串边界(如 crawlModelSource.error、后台「最近错误」)
+  并可回判(crawlSource 日志带 `failClass` 字段)。
+- **L1 轮内短退避重试**(`src/lib/net/fetch-with-retry.ts`):只对瞬态类重试 1 次
+  (默认 5s 退避;5xx 默认重试,429 默认不重试);`snapshotHtml` 渲染调用包一层
+  (每次尝试新建 controller,渲染侧 429 也重试);日志只记 host 不记 URL。
+- **L2/L3 多通道发现链 + 通用兜底**(`src/lib/insight/vendor/registry.ts`):
+  每个 vendor 源一组有序策略(rss / html / sitemap / generic),任一出 ≥1 条即止;
+  首选 0 条而兜底命中 = **降级成功**(记 `crawler.vendor_fallback`,不计源失败);
+  全链失败才抛:全瞬态原样上抛,否则 `ParseDriftError` 带各通道失败原因。
+  通用兜底 `parseArticleLinks` 按同源文章路径模式抽 `<a href>`;**href/loc 正则
+  不许锚死尾斜杠与 locale 前缀**(如 `(?:/[a-z]{2})?/blog/<slug>`;kimi
+  `/blog/`→`/en/blog/` 改版即 #359,未带前缀的 URL 由解析器归一到原口径保去重)。
+- **L4 漂移自动诊断**(`src/lib/collect/drift-diagnosis.ts`):parse-drift 失败时
+  取同源同 tab 上一份成功快照,对比链接模式(段含连字符/数字或 >12 字符折 `*`)/
+  `<th>` 表头/体积,一句话写进错误原文与快照 error(vendor 与牌价编排层均接)。
+- **批量页全灭汇总**(`summarizePageFailures`,#360):逐页失败按类计数写进文案
+  (如「网络瞬态×24」「解析 0 条×24」),单类保留其类(cause 链直达原错),
+  混合类判疑似改版交人工。
+
 ## 5. 待探清单(接入前必须先验证)
 
 1. Reddit 经 `system_proxy_config` 的实际可达性与限频。
@@ -312,3 +340,4 @@
 | 2026-11-15 | 模型牌价重新立项(M74):补国内主流厂商按量模型牌价面(百炼/腾讯云/火山引擎/硅基流动/百度词元所)+ 跨厂商比价 + 免费模型标识;「不再深入跟进」作废 |
 | 2026-11-18 | 牌价采集落库增**变更留痕**(M74 批F):刷新行时对比现值,变了就在同一事务写 `model_pricing_change`(跨币种/跨单位记口径变更不计降价;价没变/未公布/新建/人工定稿行不写;只记采集侧,后台人工改价不留痕)。表结构见 arch/03 §2.4 |
 | 2026-11-27 | 牌价源新增**可灵**(视频/图片)与 **Vidu**(视频/图片)(M81):两家都按积分报价,按官方积分单价折算成元;取数走 card-renderer 渲染通道(SPA/RSC 文档页静态 HTML 是空壳),host 已进 `RENDER_ALLOWED_HOSTS`;口径见 arch/03 §2.4 |
+| 2026-12-22 | 采集层鲁棒性 L0–L4:失败五分类 + 瞬态轮内重试 + vendor 多通道发现链(降级成功不计源失败)+ 漂移自动诊断(见 §4.1);`href`/`loc` 锚点正则禁锚死尾斜杠与 locale 前缀 |

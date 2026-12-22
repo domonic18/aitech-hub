@@ -131,6 +131,11 @@
   非 canonical 段一律 308 归一);项目详情以冻结 slug 解析(`/projects/<slug>/`,构造唯一出口
   `src/lib/github/project-path.ts`,无 id 锚点错 slug 直接 404 不归一);分类/标签/legacy 仍经
   `src/lib/slug.ts#normalizeSlug`,禁止直接用 params 查库。
+- 采集鲁棒性红线(2026-12-22 L0–L4,详见 docs/arch/01 §4.1):失败先分类
+  (`src/lib/collect/crawl-errors.ts` 五类)——**parse-drift 永不重试**,只有瞬态类轮内
+  重试 1 次(`src/lib/net/fetch-with-retry.ts`);vendor 源走多通道发现链,首选 0 条而
+  兜底命中=降级成功不计源失败,全链失败才抛;**列表锚点正则禁止锚死尾斜杠与 locale
+  前缀**(kimi `/blog/`→`/en/blog/` 改版教训,#359)。
 - 数据库:schema 只经 prisma/migrations 变更(forward-only);跑 `npx prisma migrate deploy`;
   禁止改已应用迁移;禁止 create_all 式建表。
 - 发布:部署唯一入口 `scripts/deploy.sh --env <staging|prod> --tag <branch>-<sha>`(CI 与人工同一条

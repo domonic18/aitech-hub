@@ -30,6 +30,7 @@ import * as cheerio from "cheerio";
 
 import { logWarn } from "@/lib/logger";
 
+import { ParseDriftError, summarizePageFailures } from "../../collect/crawl-errors";
 import type { SnapshotSink } from "../../collect/snapshot-capture";
 import { snapshotHtml } from "../render-fetch";
 import type { ModelPrefillRow } from "../crawlers";
@@ -318,7 +319,7 @@ async function collectDetailPages(
     quotes.push(...parsed.quotes);
     if (parsed.quotes.length < DETAIL_PAGE_SIZE) break; // 不满页 = 末页
   }
-  if (meta === null) throw new Error("词元所详情零页解析");
+  if (meta === null) throw new ParseDriftError("词元所详情零页解析(疑似改版)");
   return { meta, quotes };
 }
 
@@ -343,6 +344,7 @@ export async function fetchCiyuansuo(
   if (providers.length === 0) throw new Error("词元所供应方目录未匹配(页面可能改版)");
 
   const models = new Map<string, CiyuansuoModelRef>();
+  const providerFailures: unknown[] = [];
   for (const p of providers) {
     try {
       for (let page = 1; page <= MAX_PROVIDER_PAGES; page += 1) {
@@ -363,6 +365,7 @@ export async function fetchCiyuansuo(
         if (found.length < DETAIL_PAGE_SIZE) break; // 不满页 = 末页
       }
     } catch (e) {
+      providerFailures.push(e);
       logWarn("pricing.ciyuansuo_provider_failed", {
         providerId: p.providerId,
         error: e instanceof Error ? e.message : String(e),
@@ -370,10 +373,14 @@ export async function fetchCiyuansuo(
     }
     await sleep(gapMs);
   }
-  if (models.size === 0) throw new Error("词元所模型枚举为空(供应方页全失败?)");
+  if (models.size === 0) {
+    // 全枚举失败按类汇总(#360):全批被挡/超时 vs 全批解析 0 条分得清
+    throw summarizePageFailures("词元所供应方页", providers.length, providerFailures);
+  }
 
   const rows: ModelPrefillRow[] = [];
   let skippedUnit = 0;
+  const detailFailures: unknown[] = [];
   for (const model of models.values()) {
     try {
       const detail = await collectDetailPages(origin, model, sink);
@@ -381,6 +388,7 @@ export async function fetchCiyuansuo(
       if (built.length === 0) skippedUnit += 1;
       rows.push(...built);
     } catch (e) {
+      detailFailures.push(e);
       logWarn("pricing.ciyuansuo_model_failed", {
         modelKey: model.modelKey,
         error: e instanceof Error ? e.message : String(e),
@@ -391,6 +399,8 @@ export async function fetchCiyuansuo(
   if (skippedUnit > 0) {
     logWarn("pricing.ciyuansuo_unit_skipped", { count: skippedUnit });
   }
-  if (rows.length === 0) throw new Error("词元所全量解析失败(模型详情页全失败)");
+  if (rows.length === 0) {
+    throw summarizePageFailures("词元所模型详情页", models.size, detailFailures);
+  }
   return rows;
 }

@@ -20,6 +20,11 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
+// 退避(5s)在 fetch-with-retry 自己的单测覆盖;这里直通 fetch,免得测试真睡
+vi.mock("@/lib/net/fetch-with-retry", () => ({
+  fetchWithRetry: (url: string, init?: RequestInit) => fetch(url, init),
+}));
+
 import { crawlModelSource, parseDeepseek, parseMoonshot, withRecheckMark } from "./crawlers";
 
 const NOW = new Date("2026-10-28T00:00:00Z");
@@ -115,13 +120,27 @@ describe("crawlModelSource", () => {
     }
   });
 
-  it("取数失败(http 非 200/网络)自吞 error 可见", async () => {
+  it("取数失败(http 非 200/网络)自吞 error 可见且带分类前缀", async () => {
     const orig = globalThis.fetch;
     globalThis.fetch = (async () => new Response("busy", { status: 503 })) as typeof fetch;
     try {
       const r = await crawlModelSource("static", DS_URL, (h, u, n) => parseDeepseek(h, u, n), NOW);
       expect(r.ok).toBe(false);
       expect(r.error).toContain("503");
+      expect(r.error).toMatch(/^\[网络瞬态\]/);
+    } finally {
+      globalThis.fetch = orig;
+    }
+  });
+
+  it("页面取到但结构认不出 → [疑似改版] 前缀(下游可回判不重试)", async () => {
+    const orig = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response("<html><body>全新改版页</body></html>", { status: 200 })) as typeof fetch;
+    try {
+      const r = await crawlModelSource("static", MS_URL, (h, u, n) => parseMoonshot(h, u, n), NOW);
+      expect(r.ok).toBe(false);
+      expect(r.error).toMatch(/^\[疑似改版\]/);
     } finally {
       globalThis.fetch = orig;
     }
