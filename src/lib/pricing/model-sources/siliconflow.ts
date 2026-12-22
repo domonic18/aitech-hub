@@ -1,12 +1,14 @@
 /**
  * 硅基流动(SiliconFlow)按量模型牌价(M74 批B):静态取数 + DOM 解析。
  *
- * 实探结论(2026-11-15;批G 2026-11-17 复勘):`/pricing` 静态 fetch 即可拿到
- * 完整价格表(SSR,价格直接落在 DOM 里,不需要 headless)。表格是 div 网格:
- * 价格行 class 含 `min-h-[48px]` + `grid`,行首格是模型(`a[title]` 里的模型 id)。
+ * 实探结论(2026-11-15;批G 2026-11-17 复勘;2026-12-22 改版适配):`/pricing`
+ * 静态 fetch 即可拿到完整价格表(SSR,价格直接落在 DOM 里,不需要 headless)。
+ * 价格行 = `div[id^="pricing-row-"]`(改版后 class 为 CSS Modules 哈希,不可依赖);
+ * 行首格是模型(`a[title]` 里的模型 id)。
  *
  * 价格格有两类形态:
- * - **文本模型行**(`id="pricing-row-text-…"`):格内「费用发生时段」标签分组,
+ * - **文本模型行**(`id="pricing-row-text-…"`):每格两个直接子 span(标签 + 价),
+ *   标签为「费用发生时段」时段或「输入 [0, 128k)」阶梯(空标签格继承前格);
  *   组内按 输入/输出/缓存 列位(token 双价)。口径:行价取各时段**最高**价
  *   (保守基准);完整时段结构与缓存价落档位表。
  * - **单价格行**(`id="pricing-row-image|audio|video-…"`,批G):计费项 + 单位标签
@@ -55,11 +57,6 @@ const ROW_KIND_MODALITY: Record<string, string> = {
   video: "video",
 };
 
-/** 行容器识别:牌价行的 class 特征(grid + min-h-[48px]);分类行无此 class */
-function isPriceRow(cls: string): boolean {
-  return cls.includes("min-h-[48px]") && cls.includes("grid");
-}
-
 /**
  * 上下文长度出处:牌价表没有上下文档位,但**同一页的模型元数据**逐模型给了
  * (`contextLen`,token 数,如 deepseek-ai/DeepSeek-V4-Flash → 1048576)。
@@ -99,7 +96,7 @@ function contextTokensOf(modelId: string, map: Map<string, number>): number | nu
 export function parseSiliconflow(html: string, sourceUrl: string, now: Date): ModelPrefillRow[] {
   const $ = cheerio.load(html);
   const contexts = siliconflowContextMap(html);
-  const rows = $("div").filter((_, el) => isPriceRow(el.attribs.class ?? ""));
+  const rows = $('div[id^="pricing-row-"]');
   const out: ModelPrefillRow[] = [];
 
   rows.each((_, el) => {
@@ -157,23 +154,23 @@ export function parseSiliconflow(html: string, sourceUrl: string, now: Date): Mo
     }
 
     // ---- 文本模型行:格标签分组(时段/输入长度阶梯)+ 输入/输出/缓存列位 ----
-    // 页面 2026-11-17 形态:每个价格格自带标签行(「费用发生时段: …」或
-    // 「输入 [0, 128k)」);缓存格可为「-」且**不带标签** → 继承前一格的标签,
-    // 否则列位错位。组内列位 0=输入 1=输出 2=缓存(可缺省)。
+    // 页面 2026-12-22 形态:每格两个直接子 span(标签 + 价);标签可为时段
+    // 「费用发生时段: …」或「输入 [0, 128k)」,缓存格「-」不带标签 → 继承
+    // 前一格的标签,否则列位错位。组内列位 0=输入 1=输出 2=缓存(可缺省)。
     const groups = new Map<string, PriceCell[]>();
     const order: string[] = [];
     let currentLabel: string | null = null;
     kids.slice(1).each((_, c) => {
-      const firstSpan = $(c)
-        .find("span")
+      const spans = $(c).children("span");
+      const labelText = spans
         .first()
         .text()
         .replace(/\u00a0/g, " ")
         .trim();
-      if (firstSpan !== "") {
-        currentLabel = firstSpan.replace(/^费用发生时段[:：]\s*/, "").trim();
+      if (labelText !== "") {
+        currentLabel = labelText.replace(/^费用发生时段[:：]\s*/, "").trim();
       }
-      const priceText = $(c).find("span.tabular-nums").first().text().trim();
+      const priceText = spans.eq(1).text().trim();
       const priceMatch = priceText.match(/[¥￥]\s*([\d.]+)/);
       const cell: PriceCell = {
         label: currentLabel,

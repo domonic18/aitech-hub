@@ -250,6 +250,33 @@ async function snapshotPage({ url, timeoutMs, settleMs, clickText, screenshot })
           step();
         }),
     );
+    // 无限滚动追逐:首轮滚底只触发最底下一批;目录页按批追加(词元所 /providers
+    // 每批 12 家,37 家需 4 轮)。以最大滚动高度为增长信号反复滚底,连续 2 轮
+    // 不增长即停(上限 8 轮;普通页零增长 2 轮即退)。
+    await page.evaluate(async () => {
+      const scrollMax = () => {
+        let max = document.documentElement.scrollHeight;
+        for (const el of document.querySelectorAll("*")) {
+          if (el.scrollHeight > el.clientHeight + 100 && el.scrollHeight > max) {
+            max = el.scrollHeight;
+          }
+        }
+        return max;
+      };
+      let prev = scrollMax();
+      let stable = 0;
+      for (let round = 0; round < 8 && stable < 2; round += 1) {
+        window.scrollTo(0, document.documentElement.scrollHeight);
+        for (const el of document.querySelectorAll("*")) {
+          if (el.scrollHeight > el.clientHeight + 100) el.scrollTop = el.scrollHeight;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        const cur = scrollMax();
+        stable = cur === prev ? stable + 1 : 0;
+        prev = cur;
+      }
+      window.scrollTo(0, 0);
+    });
     await page.waitForTimeout(settleMs); // SPA 挂载/懒加载收尾
     const html = await page.content();
     // 整页截图(P0 回溯档案):与 HTML 同一会话同一时刻,人看/比对都靠它。

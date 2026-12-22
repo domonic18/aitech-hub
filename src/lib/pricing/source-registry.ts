@@ -191,7 +191,7 @@ export const SOURCE_DEFS: SourceDef[] = [
         sink,
       );
       if (!r.ok) throw new Error(r.error ?? "tencent hunyuan 源失败");
-      // 上下文出处是伴生页(产品概述):刊例价表不带上下文档位。
+      // 上下文出处是伴生页(TokenHub 模型列表):TokenHub 价格表不带上下文档位。
       // 伴生页失败不连坐主源(价照落,上下文留空显示「—」),日志在伴生页侧记。
       return applyTencentContexts(r.rows, await fetchTencentContextMap(sink));
     },
@@ -443,6 +443,9 @@ const RETIRED_DEFAULT_URLS: Record<string, string> = {
   // 百炼 Token Plan:2026-11 概览页改版为文档中枢,价格表挪到个人版子页
   // (存量行按旧 URL 迁移,零发版)
   "https://help.aliyun.com/zh/model-studio/token-plan-overview": BAILIAN_TOKEN_URL,
+  // 腾讯混元:2026-12-22 原刊例价文档 1729/97731 改为 TokenHub 计费方式说明,
+  // 真实牌价迁至 TokenHub 模型价格页(1823/130055)
+  "https://cloud.tencent.com/document/product/1729/97731": TENCENT_HUNYUAN_URL,
 };
 
 /** 渠道种子幂等(crawl_source 只补缺不改值):url/启停/周期归后台所有

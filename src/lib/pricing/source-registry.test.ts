@@ -140,6 +140,14 @@ describe("syncPricingChannels", () => {
         data: { url: "https://help.aliyun.com/zh/model-studio/token-plan-personal-overview" },
       },
       {
+        // 腾讯混元原刊例价文档 2026-12-22 改为 TokenHub 计费说明,存量行迁到 TokenHub 价格页
+        where: {
+          type: "pricing",
+          url: "https://cloud.tencent.com/document/product/1729/97731",
+        },
+        data: { url: "https://cloud.tencent.com/document/product/1823/130055" },
+      },
+      {
         where: {
           type: "pricing",
           enabled: true,
