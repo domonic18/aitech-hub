@@ -1,5 +1,5 @@
 /**
- * 硅基流动价格页解析单测(M74 批B):golden 样本为真实页面裁剪(2026-11-15)。
+ * 硅基流动价格页解析单测(M74 批B):golden 样本为真实页面裁剪(2026-12-22 改版复核)。
  * 锚点:模型 id 取 `a[title]`(不是显示名)、时段价分组、行价取最高(保守基准)、
  * 缓存价进档位(行上无处安放)、分类行不入库。
  */
@@ -65,9 +65,9 @@ describe("parseSiliconflow · 批G 单价格行与阶梯行(2026-11-17 复勘形
     const moss = rows.find((r) => r.modelKey === "OpenMOSS-Team/MOSS-Image")!;
     expect(moss.priceUnit).toBe("per_image");
     expect(moss.inputPrice).toBeNull();
-    expect(moss.outputPrice).toBe(0.15);
+    expect(moss.outputPrice).toBe(0.3);
     expect(moss.modality).toBe("image");
-    expect(moss.tiers![0]).toMatchObject({ outputPrice: 0.15, unit: "per_image" });
+    expect(moss.tiers![0]).toMatchObject({ outputPrice: 0.3, unit: "per_image" });
 
     const kolors = rows.find((r) => r.modelKey === "Kwai-Kolors/Kolors")!;
     expect(kolors.priceUnit).toBe("per_image");
