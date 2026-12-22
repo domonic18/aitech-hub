@@ -11,12 +11,12 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /srv
 
-# apt 源:基座镜像的 deb822 源指向 deb.debian.org(明文 80),国内构建机常连不通
-# (2026-11-04 实测:同批 CI 的卡渲染镜像即栽在这里)。默认换国内镜像;置空回退官方源。
-# 换源写在 playwright install --with-deps 之前——它内部那次 apt 同样走镜像。
-# 主源偶发 502(2026-11-13 实测:阿里云源拉 deb 包时连续两次 502/连接失败,
-# 致同批镜像构建红)——deb822 的 URIs 可列多个源,apt 逐个回退,故加备用源。
-ARG APT_MIRROR_HOST="mirrors.aliyun.com"
+# apt 源:基座镜像的 deb822 源指向 deb.debian.org(明文 80),国内构建机偶发连不通
+# 临时改过阿里云镜像;但阿里云 trixie 索引 404 必挂(2026-12-22 实测:网关镜像
+# 连红 3 次,同容器复现 apt-get update ~450s 后 rc=100)——默认改回官方源(同容器
+# 实测 7s),备用源 tuna(3s)列多 URIs 由 apt 逐个回退。换源写在
+# playwright install --with-deps 之前——它内部那次 apt 同样走镜像。
+ARG APT_MIRROR_HOST="deb.debian.org"
 ARG APT_MIRROR_FALLBACK_HOST="mirrors.tuna.tsinghua.edu.cn"
 
 # 依赖层:uv 按 uv.lock 精确安装(--frozen 禁重解析;网关为虚拟项目,--no-install-project

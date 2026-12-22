@@ -3,14 +3,12 @@
 # 构建上下文 = 仓库根(COPY 前缀即源码出处)
 FROM node:20-slim
 
-# apt 源:基座镜像的 deb822 源指向 deb.debian.org(明文 80),国内构建机常连不通
-# (2026-11-04 实测:CI 构建卡渲染镜像时 fonts-noto-cjk 拉取被拒,两次重试皆败→
-#  镜像没进 TCR、develop 发布线全红)。默认换国内镜像;置空回退官方源。
+# apt 源:基座镜像的 deb822 源指向 deb.debian.org(明文 80),国内构建机偶发连不通
+# 临时改过阿里云镜像;但阿里云 trixie 索引 404 必挂(2026-12-22 实测:网关镜像
+# 连红 3 次,同容器复现 apt-get update ~450s 后 rc=100)——默认改回官方源(同容器
+# 实测 7s),备用源 tuna(3s)列多 URIs 由 apt 逐个回退;置空则单源。
 # 换源写在装包之前,后续 playwright install --with-deps 内部那次 apt 同样走镜像。
-# 主源偶发 502(2026-11-13 实测:阿里云源拉 deb 包时连续两次 502/连接失败,
-# 致本镜像构建红、发布线断)——deb822 的 URIs 可列多个源,apt 逐个回退,
-# 故再加一个备用源;置空则单源裸奔。
-ARG APT_MIRROR_HOST="mirrors.aliyun.com"
+ARG APT_MIRROR_HOST="deb.debian.org"
 ARG APT_MIRROR_FALLBACK_HOST="mirrors.tuna.tsinghua.edu.cn"
 
 # Noto CJK:中文渲染不豆腐;Noto Color Emoji:emoji 彩色呈现;
