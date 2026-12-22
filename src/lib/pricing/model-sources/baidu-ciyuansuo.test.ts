@@ -11,6 +11,7 @@ const snapshotMock = vi.hoisted(() => vi.fn());
 vi.mock("../render-fetch", () => ({ snapshotHtml: snapshotMock }));
 vi.mock("@/lib/logger", () => ({ logWarn: vi.fn() }));
 
+import { classifyCrawlError } from "../../collect/crawl-errors";
 import {
   buildCiyuansuoRows,
   CYSUO_MARKET_URL,
@@ -26,19 +27,24 @@ const fx = (name: string): string => readFileSync(`${__dirname}/../__fixtures__/
 const NOW = new Date("2026-11-18T08:00:00Z");
 
 describe("目录页解析", () => {
-  it("→ 供应方全集(fixture 渲染 24/25 家,含 region)", () => {
+  it("→ 供应方全集(fixture 渲染 37 家,无限滚动全量;region 为英文 slug)", () => {
     const providers = parseCiyuansuoProviderDir(fx("cysuo-providers-dir.html"));
-    expect(providers.length).toBe(24);
+    expect(providers.length).toBe(37);
     expect(providers).toContainEqual({ providerId: "1021", region: "guangzhou" });
-    expect(providers).toContainEqual({ providerId: "2004", region: "beijing" });
+    expect(providers).toContainEqual({ providerId: "1144", region: "guangzhou" });
   });
 });
 
 describe("供应方页解析(模型全集枚举)", () => {
-  it("「资源信息」表 → 模型×地区(模型名即详情 slug)", () => {
-    const models = parseCiyuansuoProvider(fx("cysuo-provider-minimax.html"));
-    expect(models.length).toBeGreaterThan(0);
-    expect(models).toContainEqual({ modelKey: "MiniMax-H3-MAX", region: "北京" });
+  it("供应方页价格表 → 模型×地区(地区由目录链接传入;无地区列)", () => {
+    const models = parseCiyuansuoProvider(fx("cysuo-provider-minimax.html"), "guangzhou");
+    expect(models.length).toBe(5);
+    expect(models).toContainEqual({ modelKey: "MiniMax-H3-Max", region: "guangzhou" });
+    expect(models).toContainEqual({ modelKey: "MiniMax-M4", region: "guangzhou" });
+  });
+
+  it("地区缺失 → 空(不猜默认区)", () => {
+    expect(parseCiyuansuoProvider(fx("cysuo-provider-minimax.html"), "")).toEqual([]);
   });
 });
 
@@ -66,14 +72,14 @@ describe("模型详情解析", () => {
   it("文本分页第 1 页:满 10 行(续翻信号);原厂直供行在末页", () => {
     const d = parseCiyuansuoModelDetail(fx("cysuo-detail-text-paged1.html"));
     expect(d.meta.modelKey).toBe("glm-5.3");
-    expect(d.meta.supplierCount).toBe(12);
+    expect(d.meta.supplierCount).toBe(15);
     expect(d.quotes.length).toBe(10); // 满页 → 必须翻第 2 页
     expect(d.quotes.every((q) => q.kind === "cloud")).toBe(true);
   });
 
-  it("第 2 页:2 行,含智谱原厂直供(一手价)", () => {
+  it("第 2 页:5 行,含智谱原厂直供(一手价)", () => {
     const d = parseCiyuansuoModelDetail(fx("cysuo-detail-text-page2.html"));
-    expect(d.quotes.length).toBe(2);
+    expect(d.quotes.length).toBe(5);
     const zhipu = d.quotes.find((q) => q.supplier === "智谱");
     expect(zhipu).toMatchObject({ kind: "official", inputPrice: 8, outputPrice: 28 });
   });
@@ -88,7 +94,25 @@ describe("模型详情解析", () => {
     expect(d.meta.contextWindow).toBeNull(); // 视频无上下文字段
     expect(d.quotes).toHaveLength(1);
     expect(d.quotes[0]).toMatchObject({
-      supplier: "minimax",
+      supplier: "MiniMax",
+      kind: "official",
+      inputPrice: null,
+      outputPrice: 0.5,
+    });
+  });
+
+  it("无模态 chip 视频页:回退正文「输出类型」(chip 非必备,实测 MiniMax-H3-Max)", () => {
+    const d = parseCiyuansuoModelDetail(fx("cysuo-detail-video-nochip.html"));
+    expect(d.meta).toMatchObject({
+      modelKey: "MiniMax-H3-Max",
+      modality: "视频",
+      originalVendor: "minimax",
+    });
+    expect(d.meta.contextWindow).toBeNull();
+    expect(d.meta.supplierCount).toBe(1);
+    expect(d.quotes).toHaveLength(1);
+    expect(d.quotes[0]).toMatchObject({
+      supplier: "MiniMax",
       kind: "official",
       inputPrice: null,
       outputPrice: 0.5,
@@ -132,10 +156,10 @@ describe("行装配", () => {
     );
   });
 
-  it("视频行:单价格落 outputPrice,输入价 null,单位 per_second", () => {
+  it("视频行:单价格落 outputPrice,输入价 null,单位 per_second(region slug 透传)", () => {
     const detail = parseCiyuansuoModelDetail(fx("cysuo-detail-video.html"));
     const rows = buildCiyuansuoRows(
-      { modelKey: "MiniMax-H3", region: "北京" },
+      { modelKey: "MiniMax-H3", region: "guangzhou" },
       detail,
       "https://cysuo.com",
       CYSUO_MARKET_URL,
@@ -143,13 +167,14 @@ describe("行装配", () => {
     );
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
-      vendor: "词元所·minimax",
+      vendor: "词元所·MiniMax",
       inputPrice: null,
       outputPrice: 0.5,
       priceUnit: "per_second",
       modality: "video",
     });
     expect(rows[0]?.note).toContain("原厂直供");
+    expect(rows[0]?.note).toContain("https://cysuo.com/model-market/MiniMax-H3?region=guangzhou");
   });
 
   it("非服务中资源不收;单位不明模态整模型跳过", () => {
@@ -195,16 +220,16 @@ describe("三段式编排(mock snapshotHtml)", () => {
     snapshotMock.mockImplementation(async (url: string) => {
       if (url.endsWith("/providers"))
         return { html: fx("cysuo-providers-dir.html"), httpStatus: 200 };
-      // 25 家里只 mock 两家(内联小表);其余抛错 = 单供应方页失败容忍路径
+      // 37 家里只 mock 两家(内联小表);其余抛错 = 单供应方页失败容忍路径
       if (url.includes("/providers/1005")) {
         return {
-          html: `<table><thead><tr><th>模型</th><th>地区</th></tr></thead><tbody><tr><td>glm-5.3</td><td>广州</td></tr></tbody></table>`,
+          html: `<table><thead><tr><th>模型</th><th>输入/输出价格</th></tr></thead><tbody><tr><td>glm-5.3</td><td>¥2.32/¥8.12百万 Token</td></tr></tbody></table>`,
           httpStatus: 200,
         };
       }
-      if (url.includes("/providers/2004")) {
+      if (url.includes("/providers/1021")) {
         return {
-          html: `<table><thead><tr><th>模型</th><th>地区</th></tr></thead><tbody><tr><td>MiniMax-H3</td><td>北京</td></tr></tbody></table>`,
+          html: `<table><thead><tr><th>模型</th><th>输入/输出价格</th></tr></thead><tbody><tr><td>MiniMax-H3</td><td>-/¥0.5百万 Token</td></tr></tbody></table>`,
           httpStatus: 200,
         };
       }
@@ -221,10 +246,10 @@ describe("三段式编排(mock snapshotHtml)", () => {
     });
 
     const rows = await fetchCiyuansuo(CYSUO_MARKET_URL, undefined, NOW, { gapMs: 0 });
-    // glm-5.3:10(cloud)+2(末页含智谱原厂);MiniMax-H3:1(原厂)
+    // glm-5.3:10(cloud)+5(末页含智谱原厂);MiniMax-H3:1(原厂)
     const glm = rows.filter((r) => r.modelKey === "glm-5.3");
     const h3 = rows.filter((r) => r.modelKey === "MiniMax-H3");
-    expect(glm.length).toBe(12);
+    expect(glm.length).toBe(15);
     expect(h3.length).toBe(1);
     expect(rows.some((r) => r.vendor === "词元所·智谱" && r.note.includes("原厂直供"))).toBe(true);
     // glm 详情翻了第 2 页(满页 10 → 续翻)
@@ -234,14 +259,30 @@ describe("三段式编排(mock snapshotHtml)", () => {
     expect(glmPage2).toBe(true);
   });
 
-  it("零行 → 源失败(上抛)", async () => {
+  it("零行 → 源失败(上抛):逐页错按类汇总(#360)", async () => {
     snapshotMock.mockImplementation(async (url: string) => {
       if (url.endsWith("/providers"))
         return { html: fx("cysuo-providers-dir.html"), httpStatus: 200 };
       throw new Error("boom");
     });
     await expect(fetchCiyuansuo(CYSUO_MARKET_URL, undefined, NOW, { gapMs: 0 })).rejects.toThrow(
-      /模型枚举为空|全量解析失败/,
+      /词元所供应方页全部失败\(37 页:内部错误×37\)/,
     );
+  });
+
+  it("供应方页全被网络瞬态打穿 → 保留瞬态类(可判等自愈,不误判改版)", async () => {
+    snapshotMock.mockImplementation(async (url: string) => {
+      if (url.endsWith("/providers"))
+        return { html: fx("cysuo-providers-dir.html"), httpStatus: 200 };
+      throw new TypeError("fetch failed", {
+        cause: Object.assign(new Error("connect timeout"), { code: "UND_ERR_CONNECT_TIMEOUT" }),
+      });
+    });
+    const err = await fetchCiyuansuo(CYSUO_MARKET_URL, undefined, NOW, { gapMs: 0 }).catch(
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toContain("网络瞬态×37");
+    expect(classifyCrawlError(err)).toBe("transient-network");
   });
 });

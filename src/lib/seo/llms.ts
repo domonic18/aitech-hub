@@ -149,6 +149,7 @@ export async function buildLlmsIndex(): Promise<string> {
     "- 智能指数:GET /api/v1/index/daily?from=&to=(每日指数序列 + 逐模型 ECI)",
     "- 元信息:GET /api/v1/meta(数据截至日 / 许可 / 配额)",
     "- 许可:CC BY 4.0;行价是基准档价(基准能力 × 最低分辨率),不是全档最低价——判「最低价」说法看 basis_is_floor 字段",
+    `- [引用指南与被引证据](${absoluteUrl("/cite/")}):引用格式、逐字示例、三条取数路径(REST/MCP/GitHub 数据集)与「被 AI 引用且说对」的公开样本`,
     "",
     "## 牌价维度页(模型 / 厂商)",
     "",

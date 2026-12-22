@@ -17,6 +17,8 @@ import { prisma } from "@/lib/db";
 import { logInfo } from "@/lib/logger";
 
 import { PRICING_CRAWL_INTERVAL_MIN, PRICING_MODEL_CRAWL_INTERVAL_MIN } from "../collect/constants";
+import { classifyCrawlError } from "../collect/crawl-errors";
+import { diagnoseDrift } from "../collect/drift-diagnosis";
 import { SourceCapture, type SnapshotSink } from "../collect/snapshot-capture";
 import {
   DEEPSEEK_PRICING_URL,
@@ -189,7 +191,7 @@ export const SOURCE_DEFS: SourceDef[] = [
         sink,
       );
       if (!r.ok) throw new Error(r.error ?? "tencent hunyuan 源失败");
-      // 上下文出处是伴生页(产品概述):刊例价表不带上下文档位。
+      // 上下文出处是伴生页(TokenHub 模型列表):TokenHub 价格表不带上下文档位。
       // 伴生页失败不连坐主源(价照落,上下文留空显示「—」),日志在伴生页侧记。
       return applyTencentContexts(r.rows, await fetchTencentContextMap(sink));
     },
@@ -385,8 +387,16 @@ export async function runPricingSourceCrawl(
     throw new Error(`pricing 渠道 key=${key || "(空)"} 无注册解析器(config.pricingKey)`);
   }
   const capture = new SourceCapture(source.id, source.url);
+  // 快照原文留一份在内存:解析类失败时附漂移诊断(vs 上次成功快照),只读不回写
+  const raws = new Map<string, string>();
   try {
-    const rows = await def.run(source.url, { now, sink: (draft) => capture.capture(draft) });
+    const rows = await def.run(source.url, {
+      now,
+      sink: (draft) => {
+        raws.set(draft.tab, draft.html);
+        return capture.capture(draft);
+      },
+    });
     const modelRows = rows.filter((r): r is ModelPrefillRow => "modelKey" in r);
     const planRows = rows.filter((r): r is PlanPrefillRow => "planName" in r);
     const modelTally = await persistModelRows(modelRows, { sourceKey: def.key, now });
@@ -410,9 +420,18 @@ export async function runPricingSourceCrawl(
   } catch (e) {
     const marked =
       (await markModelSourceStale(source.url, now)) + (await markPlanSourceStale(source.url, now));
-    const message = `${e instanceof Error ? e.message : String(e)};已标待复核 ${marked} 行`;
+    const original = e instanceof Error ? e.message : String(e);
+    // 改版类失败附漂移诊断(最后一份已落盘原文 vs 上次成功快照)
+    const lastTab = [...raws.keys()].at(-1);
+    const lastHtml = lastTab === undefined ? undefined : raws.get(lastTab);
+    const drift =
+      lastTab !== undefined && lastHtml !== undefined && classifyCrawlError(e) === "parse-drift"
+        ? await diagnoseDrift(source.id, lastTab, lastHtml)
+        : null;
+    const message = `${original}${drift === null ? "" : `;${drift}`};已标待复核 ${marked} 行`;
     await capture.finish("failed", null, message);
-    throw new Error(message);
+    // cause 保留原始错误:上游 crawlSource 沿链分类(瞬态/改版/站点拒绝),不靠文案猜
+    throw new Error(message, { cause: e });
   }
 }
 
@@ -424,6 +443,9 @@ const RETIRED_DEFAULT_URLS: Record<string, string> = {
   // 百炼 Token Plan:2026-11 概览页改版为文档中枢,价格表挪到个人版子页
   // (存量行按旧 URL 迁移,零发版)
   "https://help.aliyun.com/zh/model-studio/token-plan-overview": BAILIAN_TOKEN_URL,
+  // 腾讯混元:2026-12-22 原刊例价文档 1729/97731 改为 TokenHub 计费方式说明,
+  // 真实牌价迁至 TokenHub 模型价格页(1823/130055)
+  "https://cloud.tencent.com/document/product/1729/97731": TENCENT_HUNYUAN_URL,
 };
 
 /** 渠道种子幂等(crawl_source 只补缺不改值):url/启停/周期归后台所有

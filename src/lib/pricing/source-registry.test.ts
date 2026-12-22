@@ -72,6 +72,11 @@ vi.mock("../collect/snapshot-store", () => ({
   isCosSnapshotConfigured: () => false,
 }));
 
+// 退避(5s)在 fetch-with-retry 自己的单测覆盖;这里直通 fetch,免得测试真睡
+vi.mock("@/lib/net/fetch-with-retry", () => ({
+  fetchWithRetry: (url: string, init?: RequestInit) => fetch(url, init),
+}));
+
 import { SOURCE_DEFS, runPricingSourceCrawl, syncPricingChannels } from "./source-registry";
 
 const NOW = new Date("2026-10-29T00:00:00Z");
@@ -133,6 +138,14 @@ describe("syncPricingChannels", () => {
           url: "https://help.aliyun.com/zh/model-studio/token-plan-overview",
         },
         data: { url: "https://help.aliyun.com/zh/model-studio/token-plan-personal-overview" },
+      },
+      {
+        // 腾讯混元原刊例价文档 2026-12-22 改为 TokenHub 计费说明,存量行迁到 TokenHub 价格页
+        where: {
+          type: "pricing",
+          url: "https://cloud.tencent.com/document/product/1729/97731",
+        },
+        data: { url: "https://cloud.tencent.com/document/product/1823/130055" },
       },
       {
         where: {

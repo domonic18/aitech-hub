@@ -14,15 +14,17 @@
  * (每个模型必有 ≥1 个供应方资源)。列表页的单位卡(/M /s)也不需要——单位
  * 由详情页模态 chip 推导(实测 40/40:text→元/百万,video→元/秒)。
  *
- * 渲染后 DOM 实探(2026-11-18,fixture 锚):
- * - 目录页:/providers 下 25 个 `a[href^="/providers/<id>?region=<r>"]`
- * - 供应方页:「资源信息」表 = 模型名(纯文本,无链接)+ 地区;模型名即详情 slug
- * - 模型详情页:头部紧凑文本 `模型详情<slug><文本|视频|音频|图片>…原厂:<名>
- *   [上下文:<值>]上线:<日期>地区:<城市>…供应商数<N>家`;「供应资源」表
- *   每行 = 供应方(链接 /providers/<id> + 徽标 云服务|原厂)+ 地区 + 价格
- *   (输入:¥X/百万 Token 输出:¥Y/百万 Token 省N%;「-」=不适用)+ 资源状态;
- *   **表格按价升序分页(10/页),原厂直供行无折扣排在末页** —— 分页不翻页
- *   恰好丢一手价,故必须按 `&page=N` 翻到不满页为止(URL 参数实测有效)
+ * 渲染后 DOM 实探(2026-11-18,fixture 锚;2026-12-22 改版复核更新):
+ * - 目录页:/providers 无限滚动,每批 12 家直至 37 家(渲染器滚底追逐触发全量);
+ *   链接 `a[href^="/providers/<id>?region=<r>"]`,region 即英文 slug(guangzhou)
+ * - 供应方页:改版后「模型/支持协议/输入-输出价格/…」表(late 2026-12-22):无地区列
+ *   (地区由目录链接传入),无分页(单页 ≤10 行,`&page=N` 不生效);模型名即详情 slug
+ * - 模型详情页:头部紧凑文本 `模型详情<slug>[<模态>]…原厂:<名>[上下文:<值>]上线:<日期>…
+ *   供应商数<N>家`(视频模型可能无模态 chip,回退读正文「输出类型<模态>」;解析前先
+ *   剥 script/style 防 Next.js payload 干扰);「供应资源」表每行 = 供应方(链接
+ *   /providers/<id> + 徽标 云服务|原厂)+ 价格(输入:¥X/百万 Token 输出:¥Y/百万
+ *   Token 省N%;「-」=不适用)+ 资源状态;表格按价升序分页(10/页),原厂直供行无
+ *   折扣排在末页 —— 分页不翻页恰好丢一手价,故必须按 `&page=N` 翻到不满页为止
  * - 单位陷阱:详情表价格格恒印「/百万 Token」,**视频模型实为元/秒**(列表卡
  *   与 API 均为 /s)—— 单位一律取模态推导,不信表格列文案
  */
@@ -30,6 +32,7 @@ import * as cheerio from "cheerio";
 
 import { logWarn } from "@/lib/logger";
 
+import { ParseDriftError, summarizePageFailures } from "../../collect/crawl-errors";
 import type { SnapshotSink } from "../../collect/snapshot-capture";
 import { snapshotHtml } from "../render-fetch";
 import type { ModelPrefillRow } from "../crawlers";
@@ -46,9 +49,6 @@ const DETAIL_PAGE_SIZE = 10;
 
 /** 单模型详情最多翻页数(兜底,防解析异常导致死翻) */
 const MAX_DETAIL_PAGES = 5;
-
-/** 供应方页同样 10/页分页(实测可灵 12 模型,第 2 页藏着 2 个);满页续翻上限 */
-const MAX_PROVIDER_PAGES = 3;
 
 /** 渲染礼貌间隔(页与页之间;采集周期日级,爬虫礼仪) */
 const RENDER_GAP_MS = 1200;
@@ -97,7 +97,8 @@ function cellOffsetOf(headers: string[], cells: unknown[]): number {
 }
 
 /** 供应方页「资源信息」表 → 该供应方的模型×地区(模型全集枚举的来源) */
-export function parseCiyuansuoProvider(html: string): CiyuansuoModelRef[] {
+export function parseCiyuansuoProvider(html: string, region: string): CiyuansuoModelRef[] {
+  if (region === "") return [];
   const $ = cheerio.load(html);
   const out = new Map<string, CiyuansuoModelRef>();
   $("table").each((_, table) => {
@@ -106,8 +107,8 @@ export function parseCiyuansuoProvider(html: string): CiyuansuoModelRef[] {
       .map((_, c) => $(c).text().trim())
       .get();
     const modelCol = headers.findIndex((h) => h === "模型");
-    const regionCol = headers.findIndex((h) => h === "地区");
-    if (modelCol === -1 || regionCol === -1) return;
+    const priceCol = headers.findIndex((h) => h.includes("价格"));
+    if (modelCol === -1 || priceCol === -1) return;
     $(table)
       .find("tbody tr")
       .each((_, tr) => {
@@ -117,10 +118,9 @@ export function parseCiyuansuoProvider(html: string): CiyuansuoModelRef[] {
           .get();
         if (cells.length < headers.length) return;
         const off = cellOffsetOf(headers, cells);
-        // 模型名格 = 纯文本 slug;复选框列在前,按表头位对齐取格
+        // 模型名格 = 纯文本 slug(头像 span 无文本);复选框列在前,按表头位对齐取格
         const name = cells[modelCol + off] ?? "";
-        const region = cells[regionCol + off] ?? "";
-        if (!/^[A-Za-z0-9._-]{1,60}$/.test(name) || region === "") return;
+        if (!/^[A-Za-z0-9._-]{1,60}$/.test(name)) return;
         if (!out.has(name)) out.set(name, { modelKey: name, region });
       });
   });
@@ -162,23 +162,32 @@ function cellPrice(text: string, label: string): number | null {
 /** 模型详情页 → 元信息 + 供应方报价表(单页) */
 export function parseCiyuansuoModelDetail(html: string): CiyuansuoDetail {
   const $ = cheerio.load(html);
+  // Next.js 页面主体 <script> 携带整页 flight 数据;不剥会污染紧凑头部文本
+  $("script,style,noscript").remove();
   const compact = $("body")
     .text()
     .replace(/[ \t\n]+/g, "");
 
-  // 头部:模型详情<slug><模态>…原厂:<名>[上下文:<值>]上线:…供应商数<N>家
-  const head = /模型详情([A-Za-z0-9._-]{1,60}?)(文本|视频|音频|图片)/.exec(compact);
+  // 头部:模型详情<slug>[<模态>]…原厂:<名>[上下文:<值>]上线:…供应商数<N>家
+  // 模态 chip 非必备(实测 MiniMax-H3-Max 无 chip):回退读正文「输出类型<模态>」
+  const head = /模型详情([A-Za-z0-9._-]{1,60}?)(?=文本|视频|音频|图片|原厂|上线|供应商数)/.exec(
+    compact,
+  );
+  const modality =
+    /模型详情[A-Za-z0-9._-]{1,60}?(文本|视频|音频|图片)/.exec(compact)?.[1] ??
+    /输出类型[:：]?(文本|视频|音频|图片)/.exec(compact)?.[1] ??
+    "";
   const vendor = /原厂[:：](.{1,30}?)(?:上下文[:：]|上线[:：])/.exec(compact)?.[1] ?? "";
   const context = /上下文[:：]([0-9A-Za-zKMTkm]{1,10}?)上线[:：]/.exec(compact)?.[1] ?? null;
   const supplierCount = /供应商数(\d+)家/.exec(compact);
   const meta: CiyuansuoModelMeta = {
     modelKey: head?.[1] ?? "",
-    modality: head?.[2] ?? "",
+    modality,
     originalVendor: vendor.trim(),
     contextWindow: context,
     supplierCount: supplierCount === null ? null : Number(supplierCount[1]),
   };
-  if (meta.modelKey === "" || meta.modality === "" || meta.originalVendor === "") {
+  if (meta.modelKey === "" || meta.originalVendor === "") {
     throw new Error("词元所详情头部未匹配(页面可能改版)");
   }
 
@@ -231,14 +240,19 @@ export function ciyuansuoUnitForModality(modality: string): string | null {
 }
 
 /**
- * 供应方页「地区」列(中文)→ 站点 URL 用的 region slug(英文;站点自身链接
- * 均为英文值)。**北京区模型不带 region 参数渲染 0 行**(实测 MiniMax-H3),
- * 故 slug 认不出时跳过该模型留痕,不构造裸 URL 猜默认区。
+ * 地区(站点 URL 的 region 参数)→ 规范 slug。2026-12-22 起目录链接直出英文
+ * slug(全 37 家均 guangzhou),原样透传;中文值兼容旧夹具/存量链接。
+ * slug 认不出时跳过该模型留痕,不构造裸 URL 猜默认区。
  */
-const CYSUO_REGION_SLUGS: Record<string, string> = { 广州: "guangzhou", 北京: "beijing" };
+const CYSUO_REGION_SLUGS: Record<string, string> = {
+  广州: "guangzhou",
+  北京: "beijing",
+  guangzhou: "guangzhou",
+  beijing: "beijing",
+};
 
-export function ciyuansuoRegionSlug(chinese: string): string | null {
-  return CYSUO_REGION_SLUGS[chinese] ?? null;
+export function ciyuansuoRegionSlug(region: string): string | null {
+  return CYSUO_REGION_SLUGS[region] ?? null;
 }
 
 /** 详情 URL(行级溯源落 note;渠道 sourceUrl 统一挂注册 URL 保墓碑口径) */
@@ -318,13 +332,14 @@ async function collectDetailPages(
     quotes.push(...parsed.quotes);
     if (parsed.quotes.length < DETAIL_PAGE_SIZE) break; // 不满页 = 末页
   }
-  if (meta === null) throw new Error("词元所详情零页解析");
+  if (meta === null) throw new ParseDriftError("词元所详情零页解析(疑似改版)");
   return { meta, quotes };
 }
 
 /**
- * 词元所全量取数:目录 → 25 供应方页(枚举模型全集)→ 逐模型详情(含翻页)。
- * 约 70 次渲染/日(1 + 25 + ~45 详情页),页间 1.2s,日级周期内属礼貌范围。
+ * 词元所全量取数:目录 → 37 供应方页(2026-12-22 实测 37 家;枚举模型全集)
+ * → 逐模型详情(含翻页)。约 90 次渲染/日(1 + 37 + ~45 详情页),页间 1.2s,
+ * 日级周期内属礼貌范围。
  * 失败容忍:单个供应方页/模型详情页失败跳过留痕(其余源覆盖大部分模型);
  * 一行都没解析出来才判源失败(编排层记健康度连败)。
  */
@@ -343,26 +358,22 @@ export async function fetchCiyuansuo(
   if (providers.length === 0) throw new Error("词元所供应方目录未匹配(页面可能改版)");
 
   const models = new Map<string, CiyuansuoModelRef>();
+  const providerFailures: unknown[] = [];
   for (const p of providers) {
     try {
-      for (let page = 1; page <= MAX_PROVIDER_PAGES; page += 1) {
-        const url =
-          page === 1
-            ? `${origin}${CYSUO_PROVIDERS_PATH}/${p.providerId}?region=${p.region}`
-            : `${origin}${CYSUO_PROVIDERS_PATH}/${p.providerId}?region=${p.region}&page=${page}`;
-        const shot = await snapshotHtml(url);
-        await sink?.({
-          tab: `p-${p.providerId}-p${page}`,
-          html: shot.html,
-          httpStatus: shot.httpStatus,
-        });
-        const found = parseCiyuansuoProvider(shot.html);
-        for (const m of found) {
-          if (!models.has(m.modelKey)) models.set(m.modelKey, m);
-        }
-        if (found.length < DETAIL_PAGE_SIZE) break; // 不满页 = 末页
+      // 供应方页无分页(2026-12-22 实测 &page=N 被忽略):单次快照枚举全集
+      const url = `${origin}${CYSUO_PROVIDERS_PATH}/${p.providerId}?region=${p.region}`;
+      const shot = await snapshotHtml(url);
+      await sink?.({
+        tab: `p-${p.providerId}`,
+        html: shot.html,
+        httpStatus: shot.httpStatus,
+      });
+      for (const m of parseCiyuansuoProvider(shot.html, p.region)) {
+        if (!models.has(m.modelKey)) models.set(m.modelKey, m);
       }
     } catch (e) {
+      providerFailures.push(e);
       logWarn("pricing.ciyuansuo_provider_failed", {
         providerId: p.providerId,
         error: e instanceof Error ? e.message : String(e),
@@ -370,10 +381,14 @@ export async function fetchCiyuansuo(
     }
     await sleep(gapMs);
   }
-  if (models.size === 0) throw new Error("词元所模型枚举为空(供应方页全失败?)");
+  if (models.size === 0) {
+    // 全枚举失败按类汇总(#360):全批被挡/超时 vs 全批解析 0 条分得清
+    throw summarizePageFailures("词元所供应方页", providers.length, providerFailures);
+  }
 
   const rows: ModelPrefillRow[] = [];
   let skippedUnit = 0;
+  const detailFailures: unknown[] = [];
   for (const model of models.values()) {
     try {
       const detail = await collectDetailPages(origin, model, sink);
@@ -381,6 +396,7 @@ export async function fetchCiyuansuo(
       if (built.length === 0) skippedUnit += 1;
       rows.push(...built);
     } catch (e) {
+      detailFailures.push(e);
       logWarn("pricing.ciyuansuo_model_failed", {
         modelKey: model.modelKey,
         error: e instanceof Error ? e.message : String(e),
@@ -391,6 +407,8 @@ export async function fetchCiyuansuo(
   if (skippedUnit > 0) {
     logWarn("pricing.ciyuansuo_unit_skipped", { count: skippedUnit });
   }
-  if (rows.length === 0) throw new Error("词元所全量解析失败(模型详情页全失败)");
+  if (rows.length === 0) {
+    throw summarizePageFailures("词元所模型详情页", models.size, detailFailures);
+  }
   return rows;
 }

@@ -69,6 +69,10 @@
   答案说「起价/最低价」即错引(行价红线在观测侧的对偶);抽样结果走后台「引用抽样」页录入
   (admin 会话守卫,PAT 不进),周报经 worker `geo-weekly-report`(周一 08:23)推飞书卡片,
   错引率护栏 5%,超了先修口径冗余再加曝光;
+  2026-12-01 增一条公开引用档案页口径红线:**/cite/ 只放正面证据**——被引证据只收
+  「被引(cited=1)且说对(correct=1)」的样本,错引率与未被引样本只在后台与周报,
+  公开面不给自己埋负面素材;agent 取数统计只计命名爬虫(unknown-agent 不进公开面);
+  引用示例**现算不写死**(getV1Model 的 citation,口径唯一真相源 facts.ts);
   2026-12-01 增一条 GEO 数据面口径红线:**/api/v1 是给 agent 的公开只读数据面,对外契约不用内部包络**——
   直出 JSON + 标准 HTTP 状态码(200/304/404/429);**口径三处一字不差的红线延伸到 API**
   (price_basis/citation 与事实卡同源 `facts.ts`,display_name 与页面同推导);
@@ -127,6 +131,11 @@
   非 canonical 段一律 308 归一);项目详情以冻结 slug 解析(`/projects/<slug>/`,构造唯一出口
   `src/lib/github/project-path.ts`,无 id 锚点错 slug 直接 404 不归一);分类/标签/legacy 仍经
   `src/lib/slug.ts#normalizeSlug`,禁止直接用 params 查库。
+- 采集鲁棒性红线(2026-12-22 L0–L4,详见 docs/arch/01 §4.1):失败先分类
+  (`src/lib/collect/crawl-errors.ts` 五类)——**parse-drift 永不重试**,只有瞬态类轮内
+  重试 1 次(`src/lib/net/fetch-with-retry.ts`);vendor 源走多通道发现链,首选 0 条而
+  兜底命中=降级成功不计源失败,全链失败才抛;**列表锚点正则禁止锚死尾斜杠与 locale
+  前缀**(kimi `/blog/`→`/en/blog/` 改版教训,#359)。
 - 数据库:schema 只经 prisma/migrations 变更(forward-only);跑 `npx prisma migrate deploy`;
   禁止改已应用迁移;禁止 create_all 式建表。
 - 发布:部署唯一入口 `scripts/deploy.sh --env <staging|prod> --tag <branch>-<sha>`(CI 与人工同一条
