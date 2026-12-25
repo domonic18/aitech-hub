@@ -16,6 +16,7 @@ import type { PublicModelRow } from "./public";
 
 function row(over: Partial<PublicModelRow>): PublicModelRow {
   return {
+    id: "1",
     vendor: "V",
     modelKey: "m",
     currency: "CNY",

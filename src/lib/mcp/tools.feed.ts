@@ -19,6 +19,7 @@ import { listHotTopics } from "@/lib/insight/hot-topics";
 import { listInsightSignalsSince } from "@/lib/insight/signals-feed";
 import { INSIGHT_SOURCES_ENABLED, type InsightSource } from "@/lib/insight/source-registry";
 import { logger } from "@/lib/logger";
+import { SEARCH_DOMAINS } from "@/lib/search/search-view";
 import { searchAll } from "@/lib/search/unified-search";
 import { getPublicTelegramDetail } from "@/lib/telegram/public-feed";
 import { getVideoPlayUrl } from "@/lib/telegram/video-play-url";
@@ -28,9 +29,6 @@ import { defineTool, type McpToolDef } from "./registry";
 
 /** 趋势档(与 insight trend.ts 的 TrendTier 同名同值) */
 const TREND_TIERS = ["new", "breakout", "rising", "flat", "declining"] as const;
-
-/** 检索的域过滤(缺省三域全出) */
-const SEARCH_DOMAINS = ["telegram", "post", "repo"] as const;
 
 /** 在役信号源(读侧恒限在役源;停接入源存量行不再呈现) */
 const ENABLED_SOURCES = [...INSIGHT_SOURCES_ENABLED] as [InsightSource, ...InsightSource[]];
@@ -65,6 +63,10 @@ function searchHitView(hit: {
   tags?: string[];
   stars?: number;
   language?: string | null;
+  vendor?: string;
+  providerName?: string;
+  freeTier?: string | null;
+  isFree?: boolean;
 }) {
   return {
     id: hit.id,
@@ -95,6 +97,14 @@ function searchHitView(hit: {
       : {}),
     ...(hit.domain === "post" ? { viewsCount: hit.viewsCount, tags: hit.tags } : {}),
     ...(hit.domain === "repo" ? { stars: hit.stars, language: hit.language } : {}),
+    ...(hit.domain === "pricing"
+      ? {
+          vendor: hit.vendor,
+          provider: hit.providerName,
+          freeTier: hit.freeTier ?? null,
+          isFree: hit.isFree ?? false,
+        }
+      : {}),
   };
 }
 
@@ -162,7 +172,7 @@ export const feedTools: McpToolDef[] = [
 
   defineTool(
     "search_site",
-    "站内三域检索(资讯/教程/项目):按关键词或自然语言检索,返回分组命中与元数据。" +
+    "站内多域检索(资讯/教程/项目/牌价):按关键词或自然语言检索,返回分组命中与元数据。" +
       "资讯域可按形态过滤(文字/视频)。命中条目 id 可继续调 get_telegram_item 取全文元数据," +
       "或 get_article 按 slug 取文章正文。",
     {
@@ -172,7 +182,7 @@ export const feedTools: McpToolDef[] = [
         .array(z.enum(SEARCH_DOMAINS))
         .max(SEARCH_DOMAINS.length)
         .optional()
-        .describe("要返回的域;缺省三域全出"),
+        .describe("要返回的域;缺省全部域"),
     },
     async (args, actor) => {
       try {

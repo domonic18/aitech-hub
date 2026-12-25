@@ -1,16 +1,15 @@
 /**
- * 三域分组命中区(K1,原型 site-search 分组结构):资讯/教程/项目纵排,
- * 组头 = 组名 + (教程组「博主个人」章)+ mono 计数标 + g-more 链接;
- * 条目按域分派 hit 组件。RSC 纯展示,服务端直出真实 HTML(SSR 即时可分享)。
+ * 多域分组命中区(K1,原型 site-search 分组结构):按 groups 顺序纵排(资讯/教程/
+ * 项目/牌价…),组头 = 组名 + mono 计数标 + g-more 链接;条目按域分派 hit 组件。
+ * RSC 纯展示,服务端直出真实 HTML(SSR 即时可分享)。
  */
 import Link from "next/link";
 
 import type { UnifiedSearchResult } from "@/lib/search/search-view";
 import PostHit from "./PostHit";
+import PricingHit from "./PricingHit";
 import RepoHit from "./RepoHit";
 import TelegramHit from "./TelegramHit";
-
-const ORDER: Array<"telegram" | "post" | "repo"> = ["telegram", "post", "repo"];
 
 export default function SearchHits({
   groups,
@@ -19,7 +18,7 @@ export default function SearchHits({
   groups: UnifiedSearchResult["groups"];
   terms: string[];
 }): React.ReactElement {
-  const shown = ORDER.map((d) => groups[d]).filter((g) => g.items.length > 0);
+  const shown = Object.values(groups).filter((g) => g.items.length > 0);
   return (
     <div>
       {shown.map((g) => (
@@ -45,6 +44,8 @@ export default function SearchHits({
                   return <PostHit key={hit.id} hit={hit} terms={terms} />;
                 case "repo":
                   return <RepoHit key={hit.id} hit={hit} terms={terms} />;
+                case "pricing":
+                  return <PricingHit key={hit.id} hit={hit} terms={terms} />;
               }
             })}
           </div>

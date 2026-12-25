@@ -1,5 +1,5 @@
 /**
- * 答案 prompt 组装(K2,纯函数):引用选取(三域拉链交错保多样性)、
+ * 答案 prompt 组装(K2,纯函数):引用选取(按注册域拉链交错保多样性)、
  * 编号资料块、系统 prompt(有资料/无资料两变体——0 命中仍生成是需求红线,
  * requirement §4「AI 直接作答」)。
  */
@@ -9,17 +9,15 @@ import type { AnswerCiteKind } from "./answer-protocol";
 /** 输出预算(答案 ≤300 字 + 3 追问,富余) */
 export const ANSWER_MAX_TOKENS = 800;
 
-/** 引用上限(三域交错选取) */
+/** 引用上限(多域交错选取) */
 export const CITE_LIMIT = 8;
 
 /** 引用片段截断(与 loadCitationBodies 出口同口径,snippet 回落时再截一次) */
 const CITE_SNIPPET_MAX = 300;
 
-/** 三域拉链交错截前 CITE_LIMIT(同分数下资讯/教程/项目均衡呈现) */
+/** 按组顺序拉链交错截前 CITE_LIMIT(同分数下各域均衡呈现;不写死域名单) */
 export function pickCitations(groups: UnifiedSearchResult["groups"]): SearchHit[] {
-  const queues: SearchHit[][] = [groups.telegram.items, groups.post.items, groups.repo.items].map(
-    (a) => [...a],
-  );
+  const queues: SearchHit[][] = Object.values(groups).map((g) => [...g.items]);
   const out: SearchHit[] = [];
   while (out.length < CITE_LIMIT && queues.some((q) => q.length > 0)) {
     for (const q of queues) {
@@ -31,9 +29,16 @@ export function pickCitations(groups: UnifiedSearchResult["groups"]): SearchHit[
 }
 
 export function citeKindOf(hit: SearchHit): AnswerCiteKind {
-  if (hit.domain === "telegram") return hit.mediaType === "video" ? "feed-video" : "feed-text";
-  if (hit.domain === "post") return "post";
-  return "repo";
+  switch (hit.domain) {
+    case "telegram":
+      return hit.mediaType === "video" ? "feed-video" : "feed-text";
+    case "post":
+      return "post";
+    case "repo":
+      return "repo";
+    case "pricing":
+      return "pricing";
+  }
 }
 
 /** 编号资料块([n] 与 meta.cites 序号对齐;正文首段优先回落展示摘要) */

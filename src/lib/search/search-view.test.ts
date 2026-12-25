@@ -128,6 +128,10 @@ describe("rrfScore / fuseCompare(M20 双榜融合)", () => {
     const id9 = c({ id: "9", vecRank: 3 });
     const id10 = c({ id: "10", vecRank: 3 });
     expect(fuseCompare(id10, id9)).toBeLessThan(0);
+    // 非纯数字 id(牌价域 "provider:model"):回落字典序 desc
+    const pa = c({ id: "deepseek:deepseek-v3", vecRank: 3 });
+    const pb = c({ id: "deepseek:glm-5", vecRank: 3 });
+    expect(fuseCompare(pb, pa)).toBeLessThan(0);
   });
 });
 

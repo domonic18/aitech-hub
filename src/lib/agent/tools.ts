@@ -26,7 +26,7 @@ import { searchAll } from "../search/unified-search";
 /** 正文截断上限(原在 edit-tools,随其下线迁回本文件) */
 export const TOOL_BODY_MAX = 6000;
 
-/** 三域检索结果 → 模型友好摘要(items 每域限量已在 searchAll 内收口) */
+/** 多域检索结果 → 模型友好摘要(items 每域限量已在 searchAll 内收口;域列表不写死) */
 export function summarizeSearchGroups(result: Awaited<ReturnType<typeof searchAll>>): string {
   const groups = Object.entries(result.groups).map(([domain, g]) => ({
     domain,
@@ -44,7 +44,7 @@ export function summarizeSearchGroups(result: Awaited<ReturnType<typeof searchAl
 export const searchSiteTool = tool(async ({ q }) => summarizeSearchGroups(await searchAll(q)), {
   name: "search_site",
   description:
-    "站内三域检索(资讯/教程/项目)。输入自然语言或关键词,返回命中计数与每组条目(id/title/href/snippet)。需要展开某篇正文时,用其 id 调 read_post 或 read_repo。",
+    "站内多域检索(资讯/教程/项目/牌价)。输入自然语言或关键词,返回命中计数与每组条目(id/title/href/snippet)。需要展开某篇正文时,用其 id 调 read_post 或 read_repo。",
   schema: z.object({
     q: z.string().min(1).max(100).describe("检索词,中文自然语言或关键词"),
   }),

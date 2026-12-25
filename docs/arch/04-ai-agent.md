@@ -23,16 +23,18 @@
 - **第二层 继续追问 Drawer**:答案卡追问 chips 或结果页「继续深挖」入口唤起右侧抽屉会话——**ai-invest-assisstant 同款交互**:线程列表(今/昨/更早 + 新建)+ 执行计划条(deepagents todo,✓/◐/○)+ 工具调用过程块;自绘件**结构平移、样式换装终端风 token**(前台不引 antd)。交互心智是「问助手」,多步深挖(对比/展开/归纳)才付 agent 成本
 - **红线不变**:答案必须可溯源(引用角标 [n] 锚站内条目),站内 0 命中明示「AI 直接作答」不伪装检索;生成失败/配额超限**降级纯检索结果页**,前台无感
 
-### 3.2 检索基座(K1):三域统一检索 service
+### 3.2 检索基座(K1):注册式多域统一检索 service
 
-- 一次 query 并发检索三域——`telegram`(资讯,含短视频解读)/ `content_post`(教程,博主文章)/ `github_repo`(项目),合并分组返回;**给人搜索 = 给智能体检索**:同层供 K2 答案卡、K2.5 agent 工具与 K3 站点内容 MCP「搜索」工具,同源不漂移
+- 一次 query 并发检索各注册域——`telegram`(资讯,含短视频解读)/ `content_post`(教程,博主文章)/ `github_repo`(项目)/ `model_pricing`(牌价,`status=enabled` 公开行),合并分组返回;**给人搜索 = 给智能体检索**:同层供 K2 答案卡、K2.5 agent 工具与 K3 站点内容 MCP「搜索」工具,同源不漂移
+- **注册式内核(2026-12-25)**:`src/lib/search/search-source.ts` 定义 `SearchSourceSpec`(域声明:可见性 scope / 检索字段 `fields`(支持 `relation.field` 嵌套路径)/ 计分与 tiebreak 字段 / `toHit` / 可选语义层)——新增站内资源 = `src/lib/search/sources/` 下一只源文件 + `SEARCH_SOURCES` 登记,内核与消费方不硬编码域清单;每域的 Prisma 访问收口在源文件内。
+- **字段 label 机制(通用,替代业务同义词表)**:字段可声明展示名(如 `freeTier` 声明 `FREE_TIER_LABEL`「免费额度」,取自 `pricing/facts.ts` 单一出处);检索词命中展示名(双向子串,词长 ≥2)时该字段 SQL 条件退化为 `{ not: null }`(点名字段即「有值就命中」),不维护同义词词表;领域侧把展示名并入计分文本。语义层仅声明了 `semantic` 的源参与(2026-12-25 起四域皆已接入:三域 + 牌价域,向量实体 id = 源行主键,牌价即 `model_pricing.id` 数字串)。
 - ~~PG 全文(tsvector)起步;中文分词实效待测~~ **实施定稿(2026-10-06,第一迭代)**:ILIKE 词项计分起步——PG simple 分词器对中文无效(无空格整段一个 token),tsvector 全文对中文查询无召回;q 切词(`src/lib/search/tokenize.ts`,CJK 连续段整词、≤8 词)逐词 `contains insensitive`(OR)取候选(每域 50 条预排),JS 侧加权计分重排(title 3 > 摘要 2 > 正文 1,`search-view.ts#scoreTerms`),命中度 = 词项覆盖率%。零迁移零扩展;已知限制:长无空格 CJK 问句召回弱,实测差再追加 bigram 词项(仍零迁移),zhparser/pgvector 升级路径不变。落点 `src/lib/search/unified-search.ts#searchAll`(唯一碰 Prisma 的检索入口)
 - **混合检索定稿(2026-10-08,M20 批①~③,`feature/search-hybrid`)**:立项依据 = 生产数据实证(3 天仅有的 1 条真实查询词三域 ILIKE 全零命中而语料含词,词项检索对自然语句召回失效);用户定调「借助 agent 能力提供更智能的搜索答案」,且 embedding 选智谱 embedding-3、向量存储选 pgvector(与所辖项目技术栈统一)、不做多跳 agentic loop(搜索及时性优先,答案卡维持「一次检索+生成」节奏)。分层:
   - **词项层不变**(上述 ILIKE 词项计分,序与命中率口径不动);
-  - **语义层**:查询向量化(`query-embedding.ts`:embedding-3 1024 维,Redis 缓存 24h,key 绑 modelId+sha1(q);未绑定/失败 → null 降级,台账记 degraded)→ pgvector 余弦召回(`search_embedding` 表,三域分部 HNSW 索引,每域 top 30,`embedding-repo.ts#topVectorMatches`);
+  - **语义层**:查询向量化(`query-embedding.ts`:embedding-3 1024 维,Redis 缓存 24h,key 绑 modelId+sha1(q);未绑定/失败 → null 降级,台账记 degraded)→ pgvector 余弦召回(`search_embedding` 表,按 entity_type 分部的 HNSW 索引,每域 top 30,`embedding-repo.ts#topVectorMatches`;entity_id = 源行主键);
   - **融合**:`unified-search.ts#fuseDomain` 双榜 RRF(k=60)+ 词法证据 tiebreak(RRF 同分时字面词项命中压过纯语义)→ 截组限量;语义命中 UI 以「语义匹配」标替代命中百分比;组头 total = 词项命中数 + 语义补召可见数;
   - **降级纪律**:embedding 未绑定(功能关闭)或查询向量化失败 = 语义层整体缺席,结果与纯词项逐字节一致——检索永不因 AI 挂而挂;
-  - **内容向量供给**:worker 每 15 分钟对账自愈(`embed-reconcile.ts` + `embed-content` 队列:扫 stale → 批量 embed → upsert,孤儿清理同 job)——发布/入库管道零侵入,新内容最迟一个周期可被语义召回;`npm run embed:run` 手动回填;
+  - **内容向量供给**:worker 每 15 分钟对账自愈(`embed-reconcile.ts` + `embed-content` 队列:扫 stale → 批量 embed → upsert,孤儿清理同 job)——发布/入库管道零侵入,新内容最迟一个周期可被语义召回;对账口径注册化:各源文件声明 `embedSource`(`EmbedSourceSpec`:stale/cleanup SQL + 取文)登记 `EMBED_SOURCES`,2026-12-25 起四域含牌价;`npm run embed:run` 手动回填;
   - **基建红线**:现网 PG 是 alpine(musl,`datcollversion=NULL`),禁用官方 Debian pgvector 镜像原位替换(文本排序静默变更),一律自编译镜像(standard/02 §3.3);
   - 已知边界:换绑 embedding 模型(维度/语义空间双变)需手动清 `search_embedding` 重嵌;长尾查询向量质量随语料规模增长,实效上线后按 /admin/usage 与查询日志回调
 - 生成选型定稿:**直连 LLM(进程内),不经自有 MCP 复用**——与 §2 站点内容 MCP 的关系保持「同检索层、不同鉴权与工具面」
@@ -271,7 +273,7 @@
 | --- | --- | --- |
 | `list_hot_topics` | 热点簇:按领域(domain/subdomain)× 趋势分级(new/breakout/rising/flat/declining)聚合,出簇标签 + 机会分 + 代表样本 + 增长分 | `src/lib/insight/trend.ts#listClusterTrends` 上叠只读聚合 |
 | `get_telegram_item` | 电报条目元数据:原文链接、摘要、AI 解读(topic/summary/points/keywords/note)、互动数、视频元信息(平台/博主/时长/封面) | 复用 `PublicTelegramItem` 投影(`src/lib/telegram/feed-view.ts`) |
-| `search_site` | 三域统一检索(资讯/教程/项目),支持**文字/视频**形态过滤 | `src/lib/search/unified-search.ts#searchAll` 扩 `mediaType` 参数 |
+| `search_site` | 多域统一检索(资讯/教程/项目/牌价),支持**文字/视频**形态过滤与 `domains` 域过滤 | `src/lib/search/unified-search.ts#searchAll` 扩 `mediaType` 参数 |
 | `get_video_play_url` | 视频播放直链**现取** | 封装 `src/lib/telegram/interpret-transcript.ts#fetchFreshPlayUrl` |
 | `upsert_article` / `upload_media` / `get_article` / `list_articles` | 一期创作面(§3.6 发布通道收紧后) | `src/lib/mcp/tools.content.ts` |
 

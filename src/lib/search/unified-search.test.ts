@@ -14,6 +14,9 @@ const hoisted = vi.hoisted(() => ({
   postCount: vi.fn(),
   repoFindMany: vi.fn(),
   repoCount: vi.fn(),
+  pricingFindMany: vi.fn(),
+  pricingCount: vi.fn(),
+  tierFindMany: vi.fn(),
   postBodies: vi.fn(),
   repoBodies: vi.fn(),
   embedQuery: vi.fn(),
@@ -34,6 +37,11 @@ vi.mock("../db", () => ({
       findMany: hoisted.repoFindMany,
       count: hoisted.repoCount,
     },
+    modelPricing: {
+      findMany: hoisted.pricingFindMany,
+      count: hoisted.pricingCount,
+    },
+    modelPricingTier: { findMany: hoisted.tierFindMany },
     $transaction: vi.fn((ops: unknown[]) => Promise.all(ops)),
   },
   isP2002: () => false,
@@ -44,20 +52,52 @@ vi.mock("./embedding-repo", () => ({ topVectorMatches: hoisted.topVec }));
 import { buildTermOr, searchAll } from "./unified-search";
 import { fuseDomain } from "./fuse-domain";
 import { loadCitationBodies } from "./citation-bodies";
+import { EMBED_SOURCES, SEARCH_SOURCES } from "./sources";
+
+function pricingPrismaRow() {
+  return {
+    id: BigInt(1),
+    vendor: "DeepSeek",
+    modelKey: "deepseek-v3",
+    currency: "CNY",
+    inputPrice: 2,
+    outputPrice: 8,
+    freeTier: "新用户赠送 500 万 tokens",
+    isFree: false,
+    contextWindow: "128K",
+    note: null,
+    dataAsOf: new Date("2026-12-20T00:00:00Z"),
+    sourceUrl: "https://example.com",
+    updatedAt: new Date("2026-12-24T00:00:00Z"),
+    region: "cn",
+    priceUnit: "per_1m_tokens",
+    provider: { key: "deepseek", name: "DeepSeek", sourceKind: "official" },
+    model: {
+      modelKey: "deepseek-v3",
+      displayName: "DeepSeek V3",
+      family: "deepseek-v3",
+      modality: "text",
+      groupKey: "text::deepseek-v3",
+    },
+  };
+}
 
 function reset(rows: {
   telegram?: unknown[];
   post?: unknown[];
   repo?: unknown[];
-  totals?: [number, number, number];
+  totals?: [number, number, number, number?];
 }): void {
   hoisted.tgFindMany.mockResolvedValue(rows.telegram ?? []);
   hoisted.postFindMany.mockResolvedValue(rows.post ?? []);
   hoisted.repoFindMany.mockResolvedValue(rows.repo ?? []);
-  const [t = 0, p = 0, r = 0] = rows.totals ?? [];
+  hoisted.pricingFindMany.mockResolvedValue([]);
+  hoisted.tierFindMany.mockResolvedValue([]);
+  const [t = 0, p = 0, r = 0, pr = 0] = rows.totals ?? [];
   hoisted.tgCount.mockResolvedValue(t);
   hoisted.postCount.mockResolvedValue(p);
   hoisted.repoCount.mockResolvedValue(r);
+  hoisted.pricingCount.mockResolvedValue(pr);
   hoisted.postBodies.mockResolvedValue([]);
   hoisted.repoBodies.mockResolvedValue([]);
   // 语义层默认降级:查询向量化 null → 向量榜不触
@@ -254,6 +294,60 @@ describe("searchAll", () => {
     // 组头 total = 词项命中 2 + 语义补召可见 2(id5 下架缺位不计)
     expect(r.groups.telegram.total).toBe(4);
     expect(r.total).toBe(4);
+  });
+
+  it("牌价域:字段 label(免费额度)命中退化为字段有值,不靠同义词表;口径摘要走 facts", async () => {
+    reset({ totals: [0, 0, 0, 1] });
+    hoisted.pricingFindMany
+      .mockResolvedValueOnce([{ vendor: "DeepSeek", modelKey: "deepseek-v3" }]) // 候选键
+      .mockResolvedValueOnce([pricingPrismaRow()]); // listPublicModelRows 公开映射
+    const r = await searchAll("免费额度 福利 2026-12-24");
+
+    const where = hoisted.pricingFindMany.mock.calls[0]![0]!.where;
+    expect(where.status).toBe("enabled");
+    expect(where.OR).toContainEqual({ freeTier: { not: null } });
+    expect(where.OR).toContainEqual({
+      model: { displayName: { contains: "免费额度", mode: "insensitive" } },
+    });
+
+    const items = r.groups.pricing.items;
+    expect(items).toHaveLength(1);
+    expect(items[0]!.domain).toBe("pricing");
+    expect(items[0]!.id).toBe("1");
+    expect(items[0]!.title).toBe("DeepSeek V3");
+    expect(items[0]!.href).toBe("/pricing/model/deepseek-v3/");
+    expect(items[0]!.snippet).toContain("免费额度");
+    expect(items[0]!.snippet).toContain("输入价");
+    expect(r.groups.pricing.total).toBe(1);
+  });
+
+  it("牌价语义层:向量榜按 model_pricing.id 同公开口径补取,semanticOnly 标 + total 并入", async () => {
+    reset({ totals: [0, 0, 0, 0] });
+    hoisted.embedQuery.mockResolvedValue(Array.from({ length: 1024 }, () => 0.1));
+    hoisted.topVec.mockImplementation((t: string) =>
+      t === "pricing" ? [{ entityId: BigInt(1), distance: 0.2 }] : [],
+    );
+    hoisted.pricingFindMany
+      .mockResolvedValueOnce([]) // 词项候选空(「福利」无字面交集)
+      .mockResolvedValueOnce([pricingPrismaRow()]); // 语义补取走公开映射
+    const r = await searchAll("福利");
+
+    expect(hoisted.topVec).toHaveBeenCalledWith("pricing", expect.any(Array), expect.any(Number));
+    const items = r.groups.pricing.items;
+    expect(items.map((h) => h.id)).toEqual(["1"]);
+    expect(items[0]!.semanticOnly).toBe(true);
+    expect(r.groups.pricing.total).toBe(1);
+  });
+});
+
+describe("注册表不变量", () => {
+  it("声明 semantic 的检索源都有对应 embedding 入库源;entityType 唯一", () => {
+    const embedTypes = EMBED_SOURCES.map((s) => s.entityType);
+    expect(new Set(embedTypes).size).toBe(embedTypes.length);
+    for (const src of SEARCH_SOURCES) {
+      if (src.semanticEntityType !== null) expect(embedTypes).toContain(src.semanticEntityType);
+    }
+    expect(embedTypes).toContain("pricing");
   });
 });
 

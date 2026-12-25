@@ -21,6 +21,7 @@ import type { PublicModelRow, PublicTierRow } from "./public";
 /** 造一行牌价(只填事实卡用得到的字段) */
 function row(over: Partial<PublicModelRow> = {}): PublicModelRow {
   return {
+    id: "1",
     vendor: "快手可灵",
     modelKey: "kling-4-0",
     currency: "CNY",

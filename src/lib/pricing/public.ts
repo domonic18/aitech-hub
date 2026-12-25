@@ -24,6 +24,8 @@ export function isPricingStale(maxDataAsOf: Date | null, now: Date): boolean {
 }
 
 export interface PublicModelRow {
+  /** 行主键(model_pricing.id):站内检索命中 id / 向量实体 id */
+  id: string;
   vendor: string;
   modelKey: string;
   currency: string;
@@ -285,13 +287,15 @@ export function matchesTierParams(
   });
 }
 
-/** 关键词命中:模型名/展示名/产品线/厂商,小写子串(纯函数,单测锚) */
+/** 关键词命中:模型名/展示名/产品线/厂商/免费额度/备注,小写子串(纯函数,单测锚) */
 function matchesQuery(r: PublicModelRow, q: string): boolean {
   return (
     r.modelKey.toLowerCase().includes(q) ||
     (r.modelDisplayName?.toLowerCase().includes(q) ?? false) ||
     (r.modelFamily?.toLowerCase().includes(q) ?? false) ||
-    r.vendor.toLowerCase().includes(q)
+    r.vendor.toLowerCase().includes(q) ||
+    (r.freeTier?.toLowerCase().includes(q) ?? false) ||
+    (r.note?.toLowerCase().includes(q) ?? false)
   );
 }
 

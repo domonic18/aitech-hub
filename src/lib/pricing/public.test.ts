@@ -66,6 +66,7 @@ describe("formatPrice", () => {
 describe("sortPublicModels", () => {
   // P2-15:国内¥ → 国际$ → 混合组(组间 region|currency 字典序);稳定排序
   const row = (region: string, currency: string, modelKey: string): PublicModelRow => ({
+    id: modelKey,
     vendor: "V",
     modelKey,
     currency,
@@ -234,6 +235,7 @@ describe("展示侧筛选(验收问题一)", () => {
 
 describe("M74 批C:模型行筛选与排序", () => {
   const row = (over: Partial<PublicModelRow>): PublicModelRow => ({
+    id: "1",
     vendor: "V",
     modelKey: "m",
     currency: "CNY",
@@ -332,6 +334,18 @@ describe("M74 批C:模型行筛选与排序", () => {
       filterModelRows(rows, { ...base, protocols: ["openai", "anthropic"] }).map((r) => r.modelKey),
     ).toEqual(["openai-only", "both"]);
     expect(filterModelRows(rows, base)).toHaveLength(3);
+  });
+
+  it("关键词 q 命中:模型名/展示名/产品线/厂商/免费额度/备注,大小写不敏感", () => {
+    const rows = [
+      row({ modelKey: "deepseek-v3", modelDisplayName: "DeepSeek V3", freeTier: null, note: null }),
+      row({ id: "2", modelKey: "qwen-free", freeTier: "新用户赠送 500 万 tokens", note: null }),
+      row({ id: "3", modelKey: "glm-4", freeTier: null, note: "新用户首月五折福利" }),
+    ];
+    expect(filterModelRows(rows, { ...base, q: "免费额度" })).toHaveLength(0); // 原文无该字面
+    expect(filterModelRows(rows, { ...base, q: "赠送" }).map((r) => r.id)).toEqual(["2"]);
+    expect(filterModelRows(rows, { ...base, q: "福利" }).map((r) => r.id)).toEqual(["3"]);
+    expect(filterModelRows(rows, { ...base, q: "DEEPSEEK" }).map((r) => r.id)).toEqual(["1"]);
   });
 
   it("排序:null 价恒排最后(未公布价不是最便宜)", () => {
