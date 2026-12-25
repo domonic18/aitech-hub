@@ -35,6 +35,16 @@ function hit(domain: SearchHit["domain"], i: number): SearchHit {
     };
   }
   if (domain === "post") return { ...base, domain, viewsCount: 0, tags: [] };
+  if (domain === "pricing")
+    return {
+      ...base,
+      domain,
+      vendor: "v",
+      providerName: "p",
+      freeTier: null,
+      isFree: false,
+      contextWindow: null,
+    };
   return { ...base, domain, fullName: "f", stars: 0, language: null, topics: [], postCount: 0 };
 }
 
@@ -56,6 +66,7 @@ describe("pickCitations", () => {
       telegram: group("telegram", 6),
       post: group("post", 4),
       repo: group("repo", 4),
+      pricing: group("pricing", 0),
     });
     expect(picks).toHaveLength(CITE_LIMIT);
     expect(picks.map((p) => p.domain)).toEqual([
@@ -75,6 +86,7 @@ describe("pickCitations", () => {
       telegram: group("telegram", 2),
       post: group("post", 0),
       repo: group("repo", 1),
+      pricing: group("pricing", 0),
     });
     expect(picks.map((p) => p.domain)).toEqual(["telegram", "repo", "telegram"]);
     expect(
@@ -82,6 +94,7 @@ describe("pickCitations", () => {
         telegram: group("telegram", 0),
         post: group("post", 0),
         repo: group("repo", 0),
+        pricing: group("pricing", 0),
       }),
     ).toEqual([]);
   });
@@ -92,9 +105,11 @@ describe("citeKindOf / buildCiteBlocks", () => {
     const tg = hit("telegram", 1);
     const post = hit("post", 2);
     const repo = hit("repo", 3);
+    const pricing = hit("pricing", 4);
     expect(citeKindOf(tg)).toBe("feed-text");
     expect(citeKindOf(post)).toBe("post");
     expect(citeKindOf(repo)).toBe("repo");
+    expect(citeKindOf(pricing)).toBe("pricing");
 
     const long = "长".repeat(400);
     const blocks = buildCiteBlocks([post, tg], new Map([["post:2", long]]));

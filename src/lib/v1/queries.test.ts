@@ -10,6 +10,7 @@ import { applyV1Filters, filterUpdatedSince, pageByCursor, parseV1Date } from ".
 
 function row(overrides: Partial<PublicModelRow> = {}): PublicModelRow {
   return {
+    id: "1",
     vendor: "v",
     modelKey: "m",
     currency: "CNY",

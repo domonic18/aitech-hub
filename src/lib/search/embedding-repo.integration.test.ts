@@ -16,6 +16,7 @@ describe("embedding-repo(集成,dev PG)", () => {
   let postId = BigInt(0);
   let telegramId = BigInt(0);
   let repoId = 0;
+  let pricingId = BigInt(0);
   let prisma: PrismaClient;
 
   beforeAll(async () => {
@@ -55,6 +56,17 @@ describe("embedding-repo(集成,dev PG)", () => {
       select: { id: true },
     });
     repoId = repo.id;
+    const pricing = await prisma.modelPricing.create({
+      data: {
+        vendor: MARK,
+        modelKey: MARK,
+        dataAsOf: new Date(),
+        sourceUrl: `https://example.com/${MARK}`,
+        status: "enabled",
+      },
+      select: { id: true },
+    });
+    pricingId = pricing.id;
   });
 
   afterAll(async () => {
@@ -62,11 +74,12 @@ describe("embedding-repo(集成,dev PG)", () => {
     await prisma.$executeRawUnsafe(
       `DELETE FROM search_embedding
         WHERE (entity_type, entity_id) IN
-          (('post', ${postId}), ('telegram', ${telegramId}), ('repo', ${repoId}))`,
+          (('post', ${postId}), ('telegram', ${telegramId}), ('repo', ${repoId}), ('pricing', ${pricingId}))`,
     );
     await prisma.post.deleteMany({ where: { title: { contains: MARK } } });
     await prisma.telegram.deleteMany({ where: { title: { contains: MARK } } });
     await prisma.githubRepo.deleteMany({ where: { fullName: { contains: MARK } } });
+    await prisma.modelPricing.deleteMany({ where: { vendor: MARK } });
     await prisma.$disconnect();
   });
 
@@ -74,12 +87,17 @@ describe("embedding-repo(集成,dev PG)", () => {
     const { EMBEDDING_DIMS } = await import("./embedding");
     const repo = await import("./embedding-repo");
 
-    // 1. 三域新行都是 stale(本轮 limit 覆盖到自建行;按 (域,id) 对匹配——
-    // post/telegram 是独立序列,id 数值可撞车,单比 id 会误匹配他域行)
+    // 1. 四域新行都是 stale(本轮 limit 覆盖到自建行;按 (域,id) 对匹配——
+    // post/telegram/pricing 是独立序列,id 数值可撞车,单比 id 会误匹配他域行)
     const stale = await repo.findStaleEmbedSources(500);
-    const myKeys = [`post:${postId}`, `telegram:${telegramId}`, `repo:${BigInt(repoId)}`];
+    const myKeys = [
+      `post:${postId}`,
+      `telegram:${telegramId}`,
+      `repo:${BigInt(repoId)}`,
+      `pricing:${pricingId}`,
+    ];
     const mine = stale.filter((r) => myKeys.includes(`${r.entityType}:${r.entityId}`));
-    expect(mine.map((r) => r.entityType).sort()).toEqual(["post", "repo", "telegram"]);
+    expect(mine.map((r) => r.entityType).sort()).toEqual(["post", "pricing", "repo", "telegram"]);
 
     // 2. upsert 后重放幂等(行数不增);缺向量行数归零(本组)
     const vec = (base: number): number[] =>
@@ -88,15 +106,16 @@ describe("embedding-repo(集成,dev PG)", () => {
       { entityType: "post" as const, entityId: postId, model: "it-emb", vector: vec(1) },
       { entityType: "telegram" as const, entityId: telegramId, model: "it-emb", vector: vec(0.9) },
       { entityType: "repo" as const, entityId: BigInt(repoId), model: "it-emb", vector: vec(0.1) },
+      { entityType: "pricing" as const, entityId: pricingId, model: "it-emb", vector: vec(0.5) },
     ];
     await repo.upsertEmbeddings(rows);
     await repo.upsertEmbeddings([rows[0]!]); // 幂等重放
     const count = await prisma.$queryRaw<{ n: bigint }[]>`
       SELECT count(*)::bigint AS n FROM search_embedding
        WHERE (entity_type, entity_id) IN (
-         ('post', ${postId}), ('telegram', ${telegramId}), ('repo', ${repoId})
+         ('post', ${postId}), ('telegram', ${telegramId}), ('repo', ${repoId}), ('pricing', ${pricingId})
        )`;
-    expect(count[0]?.n).toBe(BigInt(3));
+    expect(count[0]?.n).toBe(BigInt(4));
     const staleAgain = await repo.findStaleEmbedSources(500);
     expect(staleAgain.filter((r) => myKeys.includes(`${r.entityType}:${r.entityId}`))).toEqual([]);
 
@@ -108,17 +127,20 @@ describe("embedding-repo(集成,dev PG)", () => {
     expect(repoHits[0]?.entityId).toBe(BigInt(repoId));
     const distances = repoHits.map((h) => h.distance);
     expect([...distances].sort((a, b) => a - b)).toEqual(distances);
+    const pricingHits = await repo.topVectorMatches("pricing", vec(1), 5);
+    expect(pricingHits[0]?.entityId).toBe(pricingId);
 
-    // 4. 孤儿清理:post 回草稿 + telegram 隐藏 + repo 下架 → 三条向量全清
+    // 4. 孤儿清理:post 回草稿 + telegram 隐藏 + repo 下架 + pricing 停用 → 四条向量全清
     await prisma.post.update({ where: { id: postId }, data: { status: "draft" } });
     await prisma.telegram.update({ where: { id: telegramId }, data: { status: "hidden" } });
     await prisma.githubRepo.update({ where: { id: repoId }, data: { display: false } });
+    await prisma.modelPricing.update({ where: { id: pricingId }, data: { status: "disabled" } });
     const removed = await repo.cleanupOrphanEmbeddings();
-    expect(removed).toBeGreaterThanOrEqual(3);
+    expect(removed).toBeGreaterThanOrEqual(4);
     const left = await prisma.$queryRaw<{ n: bigint }[]>`
       SELECT count(*)::bigint AS n FROM search_embedding
        WHERE (entity_type, entity_id) IN (
-         ('post', ${postId}), ('telegram', ${telegramId}), ('repo', ${repoId})
+         ('post', ${postId}), ('telegram', ${telegramId}), ('repo', ${repoId}), ('pricing', ${pricingId})
        )`;
     expect(left[0]?.n).toBe(BigInt(0));
   });

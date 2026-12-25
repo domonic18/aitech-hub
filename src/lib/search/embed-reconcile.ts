@@ -1,7 +1,8 @@
 /**
- * embedding 对账 job(M20 批②,arch/04 §3.2 混合检索):扫 stale 三域 → 构造文本 →
- * 批量 embed → upsert 向量;顺带清理孤儿向量(下架/软删/隐藏)。
- * 取向:对账式自愈(每 15 分钟)而非侵入三条内容管道——发布/入库链路零改动,
+ * embedding 对账 job(M20 批②,arch/04 §3.2 混合检索;阶段 2 注册化):扫 stale
+ * 源行(遍历 EMBED_SOURCES 注册表)→ 构造文本(各域自述)→ 批量 embed → upsert
+ * 向量;顺带清理孤儿向量(下架/软删/隐藏)。
+ * 取向:对账式自愈(每 15 分钟)而非侵入内容管道——发布/入库链路零改动,
  * 新内容最迟一个周期可被语义召回。未绑定 embedding 模型 = 功能关闭,记日志跳过。
  * 单批失败不抛(下轮重扫自愈);用量逐次落 ai_usage_log(role=embedding)。
  */
@@ -10,23 +11,15 @@ import { resolveAiModel } from "../ai/resolver";
 import { embedTexts, EMBED_BATCH_SIZE } from "../ai/embedding-client";
 import { recordAiUsage } from "../ai/usage-log";
 import { logger } from "../logger";
-import {
-  EMBEDDING_DIMS,
-  buildPostEmbedText,
-  buildRepoEmbedText,
-  buildTelegramEmbedText,
-  type EmbedEntityType,
-} from "./embedding";
+import { EMBEDDING_DIMS } from "./embedding";
 import {
   type EmbedSourceRef,
   type EmbedUpsertRow,
   cleanupOrphanEmbeddings,
-  fetchPostEmbedSources,
-  fetchRepoEmbedSources,
-  fetchTelegramEmbedSources,
   findStaleEmbedSources,
   upsertEmbeddings,
 } from "./embedding-repo";
+import { EMBED_SOURCES } from "./sources";
 
 /** 单轮对账条数上限(120 条 ≈ 10 次 embed 调用,秒级;存量回填多轮跑完) */
 export const EMBED_RECONCILE_BATCH = 120;
@@ -42,40 +35,25 @@ export interface ReconcileSummary {
   skipped: boolean;
 }
 
-/** 三域源行 → embedding 文本(区分度在各域 builder;此处只做分发) */
+/** stale 源行 → embedding 文本(各域文本构造归 EmbedSourceSpec#fetchTexts) */
 async function buildEmbedTexts(
   refs: EmbedSourceRef[],
 ): Promise<{ refs: EmbedSourceRef[]; texts: string[] }> {
-  const byType = (t: EmbedEntityType): EmbedSourceRef[] => refs.filter((r) => r.entityType === t);
   const pairs: Array<{ ref: EmbedSourceRef; text: string }> = [];
-
-  const postIds = byType("post").map((r) => r.entityId);
-  if (postIds.length > 0) {
-    const map = await fetchPostEmbedSources(postIds);
-    for (const ref of byType("post")) {
-      const src = map.get(ref.entityId);
-      if (src) pairs.push({ ref, text: buildPostEmbedText(src) });
-    }
-  }
-  const tgIds = byType("telegram").map((r) => r.entityId);
-  if (tgIds.length > 0) {
-    const map = await fetchTelegramEmbedSources(tgIds);
-    for (const ref of byType("telegram")) {
-      const src = map.get(ref.entityId);
-      if (src) pairs.push({ ref, text: buildTelegramEmbedText(src) });
-    }
-  }
-  const repoIds = byType("repo").map((r) => r.entityId);
-  if (repoIds.length > 0) {
-    const map = await fetchRepoEmbedSources(repoIds);
-    for (const ref of byType("repo")) {
-      const src = map.get(ref.entityId);
-      if (src) pairs.push({ ref, text: buildRepoEmbedText(src) });
+  for (const src of EMBED_SOURCES) {
+    const ids = refs.filter((r) => r.entityType === src.entityType).map((r) => r.entityId);
+    if (ids.length === 0) continue;
+    const texts = await src.fetchTexts(ids);
+    for (const id of ids) {
+      const text = texts.get(id);
+      if (text !== undefined && text.trim() !== "") {
+        pairs.push({ ref: { entityType: src.entityType, entityId: id }, text });
+      }
     }
   }
   return {
-    refs: pairs.filter((p) => p.text.trim() !== "").map((p) => p.ref),
-    texts: pairs.filter((p) => p.text.trim() !== "").map((p) => p.text),
+    refs: pairs.map((p) => p.ref),
+    texts: pairs.map((p) => p.text),
   };
 }
 

@@ -5,7 +5,7 @@
  * encode 服务端帧化;parseSseBlocks 客户端粘包安全解析(半截帧留 rest,CRLF 容忍)。
  */
 
-export type AnswerCiteKind = "feed-text" | "feed-video" | "post" | "repo";
+export type AnswerCiteKind = "feed-text" | "feed-video" | "post" | "repo" | "pricing";
 
 export interface AnswerCite {
   /** 引用序号(1 起,与答案内 [n] 标注对齐) */

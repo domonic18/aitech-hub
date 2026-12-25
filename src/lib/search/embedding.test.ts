@@ -1,17 +1,14 @@
 /**
  * embedding 共享层单测:向量序列化维度守卫、markdown 清洗(图片/链接/代码/
- * 装饰符)、三域文本构造(前置权重/截断/空段剔除)。
+ * 装饰符)、各域文本构造(前置权重/截断/空段剔除;builder 随源文件共置)。
  */
 import { describe, expect, it } from "vitest";
 
-import {
-  EMBEDDING_DIMS,
-  buildPostEmbedText,
-  buildRepoEmbedText,
-  buildTelegramEmbedText,
-  serializeVector,
-  stripMarkdownForEmbed,
-} from "./embedding";
+import { EMBEDDING_DIMS, serializeVector, stripMarkdownForEmbed } from "./embedding";
+import { buildPricingEmbedText } from "./sources/pricing";
+import { buildPostEmbedText } from "./sources/post";
+import { buildRepoEmbedText } from "./sources/repo";
+import { buildTelegramEmbedText } from "./sources/telegram";
 
 describe("serializeVector", () => {
   it("输出 pgvector 文本字面量;维度不符抛错", () => {
@@ -76,5 +73,40 @@ describe("三域文本构造", () => {
     expect(text.startsWith("pgvector/pgvector\n")).toBe(true);
     expect(text).toContain("vector similarity for Postgres");
     expect(text).toContain("Open-source vector similarity search");
+  });
+
+  it("pricing:模型/厂商/用途分组/免费额度(含展示名)/价格口径/备注", () => {
+    const text = buildPricingEmbedText({
+      id: "1",
+      vendor: "DeepSeek",
+      modelKey: "deepseek-v3",
+      currency: "CNY",
+      inputPrice: 2,
+      outputPrice: 8,
+      freeTier: "新用户赠送 500 万 tokens",
+      isFree: false,
+      contextWindow: "128K",
+      note: "备注文本",
+      dataAsOf: "2026-12-24",
+      sourceUrl: "https://example.com",
+      region: "cn",
+      providerKey: "deepseek",
+      providerName: "DeepSeek 深度求索",
+      providerKind: "official",
+      modelDictKey: "deepseek-v3",
+      modelGroupKey: null,
+      modelDisplayName: "DeepSeek V3",
+      modelFamily: "deepseek-v3",
+      modality: "text",
+      priceUnit: "per_1m_tokens",
+      protocols: [],
+      tiers: [],
+    });
+    expect(text).toContain("DeepSeek V3");
+    expect(text).toContain("DeepSeek 深度求索");
+    expect(text).toContain("文本");
+    expect(text).toContain("免费额度:新用户赠送 500 万 tokens");
+    expect(text).toContain("输入价 ¥2/百万 tokens");
+    expect(text).toContain("备注文本");
   });
 });

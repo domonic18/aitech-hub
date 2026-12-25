@@ -13,8 +13,7 @@
  */
 import { parseCreditNote } from "@/lib/pricing/credit-note";
 import { buildCitation, buildQuoteFacts, unitLabelCn, type QuoteFacts } from "@/lib/pricing/facts";
-import { normalizeModelKey } from "@/lib/pricing/normalize";
-import { modelPagePath } from "@/lib/pricing/paths";
+import { modelPagePath, modelSlugOf } from "@/lib/pricing/paths";
 import {
   effectiveModality,
   isTokenPriced,
@@ -25,10 +24,8 @@ import {
 /** 数据许可(对外 JSON 与 /api/v1/meta 同源) */
 export const V1_LICENSE = "CC BY 4.0";
 
-/** 行 → 页面 slug(与模型页/sitemap 同一推导:字典键优先,其次归一键) */
-export function modelSlugOf(row: Pick<PublicModelRow, "modelKey" | "modelDictKey">): string {
-  return row.modelDictKey ?? normalizeModelKey(row.modelKey);
-}
+/** 行 → 页面 slug 的唯一出口在 pricing/paths(此处转出保 v1 旧引) */
+export { modelSlugOf };
 
 /**
  * 行的引用地址:有可用模型页给模型页;型号名归一后为空(纯中文/符号键,页面侧

@@ -11,6 +11,12 @@
   admin 账号禁用短信登录);
   公众号私信问答(2026-11 M66,认证订阅号**无客服消息权限**,只走 5 秒被动回复:关键词直连 /
   站内检索+LLM ≤4.2s / 超时「继续」回捞,无站内命中不生成;飞书站务通知凭据只入库、不入 env/代码);
+  站内搜索是**注册式多域内核**(2026-12-25,现含资讯/教程/项目/牌价四域,落点 `src/lib/search/search-source.ts`):
+  新增站内资源 = `src/lib/search/sources/` 新增源文件 + `sources/index.ts` 的 `SEARCH_SOURCES` 登记,
+  内核与消费方不硬编码域清单;同文件内可选声明 `embedSource`（对账/清洗 SQL + 取文,登记到
+  `EMBED_SOURCES` 自动进向量对账）与 `semantic`（向量补召）;
+  字段展示名走 `SearchField.label`(检索词命中展示名即退化为「字段有值」,如 `freeTier`⇄`FREE_TIER_LABEL`),
+  **禁止维护同义词词表**;牌价域口径摘要走 `pricing/facts.ts`(一字不差红线);
   外部 agent 能力面(2026-11 M72,MCP 25 只:只读 9 + 文章面 9 + 贴图面 7;2026-11-19 M75 增至 29 只,
   增**运维面 4 只**:get_health_snapshot / get_health_failures / trigger_recovery /
   review_model_pricing;M76 增至 30 只,增 offline_pricing_source;2026-11-24 M79 增至 31 只,

@@ -10,6 +10,7 @@ import type { PublicModelRow } from "./public";
 
 function model(over: Partial<PublicModelRow>): PublicModelRow {
   return {
+    id: "1",
     vendor: "DeepSeek 深度求索",
     modelKey: "deepseek-flash",
     currency: "CNY",

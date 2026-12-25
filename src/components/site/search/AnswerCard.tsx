@@ -20,11 +20,12 @@ const KIND_LABEL: Record<AnswerCite["kind"], string> = {
   "feed-video": "短视频解读",
   post: "博主文章",
   repo: "项目",
+  pricing: "牌价",
 };
 
-/** 外链 kind(电报/repo 原样新窗;post 为站内 /post/<id>-<slug>/ 内链) */
+/** 外链 kind(电报/repo 原样新窗;post/pricing 为站内内链) */
 function isExternal(kind: AnswerCite["kind"]): boolean {
-  return kind !== "post";
+  return kind !== "post" && kind !== "pricing";
 }
 
 /** 唤起 Drawer:detail.send=true 直发问题,false 仅预填输入框 */
