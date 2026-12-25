@@ -26,6 +26,7 @@ function tier(overrides: Partial<PublicTierRow> = {}): PublicTierRow {
 
 function row(overrides: Partial<PublicModelRow> = {}): PublicModelRow {
   return {
+    id: "1",
     vendor: "快手·可灵",
     modelKey: "kling-4-0",
     currency: "CNY",

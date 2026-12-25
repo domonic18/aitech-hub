@@ -1,24 +1,22 @@
 /**
  * 混合检索 embedding 共享层(M20 批②,arch/04 §3.2):维度常量、pgvector 文本
- * 序列化、三域内容 → embedding 文本构造(纯函数,单测锚点)。
+ * 序列化、markdown 清洗与文本拼接截断(纯函数,单测锚点)。
+ * 各域的 embedding 文本构造与入库声明归各检索源文件(`sources/*.ts` 的
+ * EmbedSourceSpec),内核不认识具体资源。
  * 文本取向:标题/摘要权重最高靠前置;正文轻清洗(markdown 剥标记留文字),
  * 尾部截断——embedding-3 输入上限 8k token,4k 字符(中文≈4k token)留足余量。
  */
 
 export const EMBEDDING_DIMS = 1024; // embedding-3 支持档 256/512/1024/2048 取衡
 
-export const EMBED_ENTITY_POST = "post";
-export const EMBED_ENTITY_TELEGRAM = "telegram";
-export const EMBED_ENTITY_REPO = "repo";
-export const EMBED_ENTITY_TYPES = [
-  EMBED_ENTITY_POST,
-  EMBED_ENTITY_TELEGRAM,
-  EMBED_ENTITY_REPO,
-] as const;
-export type EmbedEntityType = (typeof EMBED_ENTITY_TYPES)[number];
+/**
+ * 向量实体类型(search_embedding.entity_type,varchar(20)):由各检索源在
+ * EmbedSourceSpec 里自报,注册表汇总——内核不维护域清单,新增域零改动。
+ */
+export type EmbedEntityType = string;
 
 /** 正文/README 参与 embedding 的最大字符数(整体上限见 EMBED_TEXT_MAX) */
-const EMBED_BODY_MAX = 3500;
+export const EMBED_BODY_MAX = 3500;
 /** 单条 embedding 文本总上限 */
 export const EMBED_TEXT_MAX = 4000;
 
@@ -43,49 +41,10 @@ export function stripMarkdownForEmbed(md: string): string {
 }
 
 /** 拼接 + 截断(空段剔除;总长超限尾部丢字,不抛错——embedding 文本允许不完整) */
-function joinCapped(parts: string[]): string {
+export function joinCapped(parts: string[]): string {
   const joined = parts
     .map((p) => p.trim())
     .filter((p) => p !== "")
     .join("\n");
   return joined.slice(0, EMBED_TEXT_MAX);
-}
-
-export interface PostEmbedSource {
-  title: string;
-  excerpt: string | null;
-  contentMd: string | null;
-}
-
-export interface TelegramEmbedSource {
-  title: string | null;
-  summary: string;
-  aiSummary: string | null;
-  aiTopic: string | null;
-}
-
-export interface RepoEmbedSource {
-  fullName: string;
-  description: string | null;
-  readmeMd: string | null;
-}
-
-export function buildPostEmbedText(s: PostEmbedSource): string {
-  return joinCapped([
-    s.title,
-    s.excerpt ?? "",
-    stripMarkdownForEmbed(s.contentMd ?? "").slice(0, EMBED_BODY_MAX),
-  ]);
-}
-
-export function buildTelegramEmbedText(s: TelegramEmbedSource): string {
-  return joinCapped([s.title ?? "", s.aiTopic ?? "", s.aiSummary ?? "", s.summary]);
-}
-
-export function buildRepoEmbedText(s: RepoEmbedSource): string {
-  return joinCapped([
-    s.fullName,
-    s.description ?? "",
-    stripMarkdownForEmbed(s.readmeMd ?? "").slice(0, EMBED_BODY_MAX),
-  ]);
 }

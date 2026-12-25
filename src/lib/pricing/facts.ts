@@ -26,6 +26,9 @@ import { resolutionOf } from "./resolution";
  */
 export const PRICE_BASIS_NOTE = "本价格为基准档(基准能力 × 最低分辨率),非全档最低价";
 
+/** 免费额度字段的展示名(事实卡/检索 label 共用一处,不许各写各的) */
+export const FREE_TIER_LABEL = "免费额度";
+
 /** 计价单位 → 中文可读单位(别让 agent 猜 per_second 是什么) */
 export function unitLabelCn(unit: string): string {
   switch (unit) {
@@ -233,7 +236,7 @@ export function buildFactItems(input: { row: PublicModelRow; facts: QuoteFacts }
     items.push({ label: "上下文窗口", value: row.contextWindow });
   }
   if (row.freeTier !== null && row.freeTier !== "") {
-    items.push({ label: "免费额度", value: row.freeTier });
+    items.push({ label: FREE_TIER_LABEL, value: row.freeTier });
   }
   items.push({ label: "数据截至", value: facts.dataAsOf });
   return items;

@@ -1,12 +1,15 @@
 /**
- * 三域检索视图模型与计分纯函数(K1,arch/04 §3.2):
+ * 检索视图模型与计分纯函数(K1,arch/04 §3.2;注册式检索源内核):
  * 类型契约为 /search 结果页与 K2 答案卡引用上下文共用;计分/排序/映射零 IO,
  * 便于单测钉死权重与排序口径。BigInt 出口一律转 string(仓库纪律)。
  */
 import { postPath } from "../content/post-path";
 import { toEngagement } from "../telegram/feed-view";
 
-export type SearchDomain = "telegram" | "post" | "repo";
+/** 站内检索域注册顺序(展示/引用拉链/域过滤共用;新增域在 sources 注册后追加于此) */
+export const SEARCH_DOMAINS = ["telegram", "post", "repo", "pricing"] as const;
+
+export type SearchDomain = (typeof SEARCH_DOMAINS)[number];
 
 interface SearchHitBase {
   /** string 形态 id(BigInt 出口转 string 纪律) */
@@ -57,7 +60,17 @@ export interface RepoSearchHit extends SearchHitBase {
   postCount: number;
 }
 
-export type SearchHit = TelegramSearchHit | PostSearchHit | RepoSearchHit;
+/** 牌价命中:一条 enabled 牌价行(模型 × 厂商);口径措辞与事实卡同源 facts.ts */
+export interface PricingSearchHit extends SearchHitBase {
+  domain: "pricing";
+  vendor: string;
+  providerName: string;
+  freeTier: string | null;
+  isFree: boolean;
+  contextWindow: string | null;
+}
+
+export type SearchHit = TelegramSearchHit | PostSearchHit | RepoSearchHit | PricingSearchHit;
 
 export interface SearchGroup {
   domain: SearchDomain;
@@ -74,9 +87,10 @@ export interface SearchGroup {
 export interface UnifiedSearchResult {
   q: string;
   terms: string[];
-  /** 三域命中总数之和(result-head「检索 N 条」) */
+  /** 全站命中总数之和(result-head「检索 N 条」) */
   total: number;
-  groups: { telegram: SearchGroup; post: SearchGroup; repo: SearchGroup };
+  /** 按 SEARCH_DOMAINS 顺序的注册域分组 */
+  groups: Record<SearchDomain, SearchGroup>;
 }
 
 /** 计分字段桶:title 权重 3 > summary 2 > body 1(取向定稿) */
@@ -117,8 +131,17 @@ export interface RankedFields {
 }
 
 /**
- * 候选行重排后截断:score desc → dateIso desc(null 按 0)→ id 数值 desc tiebreak
- * (BigInt 串字典序跨位数失真,转 BigInt 比对);挂 hitPct 后取前 limit 条。
+ * id 降序 tiebreak:纯数字串保 BigInt 数值序(跨位数字典序失真),其余按字符串序
+ * ——注册式检索源不假定 id 必为数字(牌价域 id 是「厂商:modelKey」复合键)。
+ */
+function compareIdsDesc(a: string, b: string): number {
+  if (/^\d+$/.test(a) && /^\d+$/.test(b)) return BigInt(b) >= BigInt(a) ? 1 : -1;
+  return b >= a ? 1 : -1;
+}
+
+/**
+ * 候选行重排后截断:score desc → dateIso desc(null 按 0)→ id 降序 tiebreak
+ * (数字保 BigInt 比对;非数字串按字符串序)。挂 hitPct 后取前 limit 条。
  */
 export function rankAndCut<T>(
   rows: T[],
@@ -134,7 +157,7 @@ export function rankAndCut<T>(
   scored.sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
     if (b.date !== a.date) return b.date - a.date;
-    return BigInt(b.id) >= BigInt(a.id) ? 1 : -1;
+    return compareIdsDesc(a.id, b.id);
   });
   return scored
     .slice(0, limit)
@@ -176,7 +199,7 @@ export function fuseCompare(a: FusedCandidate, b: FusedCandidate, k: number = RR
   if (diff !== 0) return diff;
   if (b.kwScore !== a.kwScore) return b.kwScore - a.kwScore;
   if (b.date !== a.date) return b.date - a.date;
-  return BigInt(b.id) >= BigInt(a.id) ? 1 : -1;
+  return compareIdsDesc(a.id, b.id);
 }
 
 export type TelegramRow = {
