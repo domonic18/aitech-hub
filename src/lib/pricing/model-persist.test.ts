@@ -56,6 +56,7 @@ import { parseDeepseek, type ModelPrefillRow } from "./crawlers";
 import {
   isFreeModelRow,
   markMissingModelsStale,
+  markModelSourceStale,
   persistModelRows,
   PRICING_TOMBSTONE_STALE_MS,
 } from "./model-persist";
@@ -120,6 +121,37 @@ describe("persistModelRows 落库规则", () => {
     expect(upd.where.id).toBe(BigInt(7));
     expect(upd.data.status).toBeUndefined(); // 刷新不触状态机
     expect(upd.data.currency).toBe("CNY"); // currency 随价格走(跨通道脏态防线)
+  });
+
+  it("#358 provenance:建行/刷新写入 sourceKey;未传源键不写(不污染旧口径)", async () => {
+    findMany.mockResolvedValue([]);
+    await persistModelRows(rows, { sourceKey: "deepseek", now: NOW });
+    const created = create.mock.calls[0]![0] as { data: { sourceKey?: string } };
+    expect(created.data.sourceKey).toBe("deepseek");
+
+    update.mockClear();
+    findMany.mockResolvedValue([
+      {
+        id: BigInt(7),
+        vendor: "DeepSeek 深度求索",
+        modelKey: "deepseek-flash",
+        status: "pending",
+        isPinned: false,
+        currency: "CNY",
+        inputPrice: 3,
+        outputPrice: 12,
+        priceUnit: "per_1m_tokens",
+      },
+    ]);
+    await persistModelRows(rows, { sourceKey: "deepseek", now: NOW });
+    const updated = update.mock.calls[0]![0] as { data: { sourceKey?: string } };
+    expect(updated.data.sourceKey).toBe("deepseek");
+
+    create.mockClear();
+    findMany.mockResolvedValue([]);
+    await persistModelRows(rows, { now: NOW });
+    const createdNoKey = create.mock.calls[0]![0] as { data: Record<string, unknown> };
+    expect("sourceKey" in createdNoKey.data).toBe(false);
   });
 
   it("人工定稿闸只看 is_pinned:展示态不再决定覆盖与否(M73)", async () => {
@@ -352,6 +384,26 @@ describe("markMissingModelsStale 墓碑", () => {
     const upd = update.mock.calls[0]![0] as { data: { status: string; note: string } };
     expect(upd.data.status).toBe("disabled");
     expect(upd.data.note).toContain("源已下线");
+  });
+
+  it("#358 墓碑按 provenance 圈行:带 sourceKey 时只圈本源(含未落 provenance 的存量行)", async () => {
+    findMany.mockResolvedValue([]);
+    await markMissingModelsStale(DS_URL, NOW, PRICING_TOMBSTONE_STALE_MS, "kling-video");
+    const where = (findMany.mock.calls[0]![0] as { where: Record<string, unknown> }).where;
+    expect(where.OR).toEqual([
+      { sourceKey: "kling-video" },
+      { sourceKey: null, sourceUrl: DS_URL },
+    ]);
+  });
+
+  it("#358 失败打标按 provenance 圈行(不误伤同 URL 的兄弟源行)", async () => {
+    findMany.mockResolvedValue([{ id: BigInt(5), note: null }]);
+    await markModelSourceStale(DS_URL, NOW, "kling-video");
+    const where = (findMany.mock.calls[0]![0] as { where: Record<string, unknown> }).where;
+    expect(where.OR).toEqual([
+      { sourceKey: "kling-video" },
+      { sourceKey: null, sourceUrl: DS_URL },
+    ]);
   });
 });
 

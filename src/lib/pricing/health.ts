@@ -6,11 +6,12 @@
  * 最近一次采集结果」摆到策展台面上。
  *
  * 口径:
- * - 源与行的对应走 **source-resolve.ts**(M79 系统修):providerKey + 产出面优先,
- *   vendor 精确匹配兜底——聚合源(词元所)一行多 vendor,按 vendor 连不上自己的源,
- *   此前其 pending/recheck 产出全部漏算。不靠 URL(渠道 URL 会被后台改,按 URL 连会错位)
- * - 同一 providerKey 下可能有兄弟源(腾讯云 = Token Plan 套餐 + 混元模型牌价),
- *   故产出面要分:model 源看模型表、plan 源看套餐表
+ * - 源与行的对应走 **source-resolve.ts**(M79;2026-12-26 provenance 优先):
+ *   **行上 source_key(采集落库时写入)精确定位**;存量未落 provenance 的行
+ *   按 providerKey + 产出面推断、vendor 兜底;推断键撞车 fail-closed 不猜。
+ *   不靠 URL(渠道 URL 会被后台改,按 URL 连会错位)
+ * - 同一 providerKey 下可能有兄弟源(腾讯云 = Token Plan 套餐 + 混元模型牌价,
+ *   快手可灵 = 视频牌价 + 图片牌价):产出面分表 + provenance 精确归属
  * - 「待复核」= note 带【待复核】标(采集失败时整源打标),与 pending(待终审)是两回事
  */
 import { prisma } from "@/lib/db";
@@ -83,13 +84,24 @@ function addStatusCount(c: SourceRowCounts, status: string, n: number): void {
  */
 function countsBySource(
   defs: readonly ResolvableSource[],
-  rows: Array<{ vendor: string; status: string; note: string | null; providerKey: string | null }>,
+  rows: Array<{
+    vendor: string;
+    status: string;
+    note: string | null;
+    providerKey: string | null;
+    sourceKey: string | null;
+  }>,
   target: "model" | "plan",
 ): Map<string, SourceRowCounts> {
   const resolve = buildPricingSourceResolver(defs);
   const map = new Map<string, SourceRowCounts>();
   for (const r of rows) {
-    const src = resolve({ vendor: r.vendor, target, providerKey: r.providerKey });
+    const src = resolve({
+      vendor: r.vendor,
+      target,
+      providerKey: r.providerKey,
+      sourceKey: r.sourceKey,
+    });
     if (src === undefined) continue;
     const c = map.get(src.key) ?? emptyCounts();
     addStatusCount(c, r.status, 1);
@@ -113,11 +125,12 @@ export async function listPricingSourceHealth(): Promise<PricingSourceHealth[]> 
         vendor: true,
         status: true,
         note: true,
+        sourceKey: true,
         provider: { select: { key: true } },
       },
     }),
     prisma.codingPlan.findMany({
-      select: { vendor: true, status: true, note: true },
+      select: { vendor: true, status: true, note: true, sourceKey: true },
     }),
   ]);
 
@@ -134,6 +147,7 @@ export async function listPricingSourceHealth(): Promise<PricingSourceHealth[]> 
       status: r.status,
       note: r.note,
       providerKey: r.provider?.key ?? null,
+      sourceKey: r.sourceKey,
     })),
     "model",
   );
@@ -144,6 +158,7 @@ export async function listPricingSourceHealth(): Promise<PricingSourceHealth[]> 
       status: r.status,
       note: r.note,
       providerKey: null,
+      sourceKey: r.sourceKey,
     })),
     "plan",
   );

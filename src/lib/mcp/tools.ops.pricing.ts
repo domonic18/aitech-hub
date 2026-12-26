@@ -3,7 +3,7 @@
  * review_model_pricing 只收行 id,而 id 从哪来此前只能站长从后台抄给它。
  *
  * 本工具按状态/厂商筛模型牌价行,带【待复核】标、人工定稿标与**对应采集源
- * 的健康状态**(源\u2194行按 vendor + model 产出面解析,与 review 工具同一口径),
+ * 的健康状态**(源\u2194行按 source-resolve(行上 source_key provenance 优先,存量行 providerKey + 产出面推断兜底)解析,与 review 工具同一口径),
  * agent 可自助完成「巡查 → 圈行 → 分批上架/下架」闭环。
  *
  * 口径纪律:健康读侧复用 listPricingSourceHealth(后台板面同源,走 45s 进程内
@@ -72,12 +72,13 @@ export const opsPricingTools: McpToolDef[] = [
               note: true,
               isPinned: true,
               dataAsOf: true,
+              sourceKey: true,
               provider: { select: { key: true } },
             },
           }),
           cachedBlock("pricing", listPricingSourceHealth),
         ]);
-        // 源↔行解析同 review 工具:providerKey + 产出面优先,vendor 兜底(聚合行靠 providerKey 连上源)
+        // 源↔行解析同 review 工具:source_key provenance 优先,存量行 providerKey + 产出面推断、vendor 兜底
         const resolveSource = buildPricingSourceResolver(sources);
         logger.info({
           event: "mcp.list_model_pricing",
@@ -99,6 +100,7 @@ export const opsPricingTools: McpToolDef[] = [
                 vendor: r.vendor,
                 target: "model",
                 providerKey: r.provider?.key ?? null,
+                sourceKey: r.sourceKey,
               }) ?? null;
             return {
               id: r.id.toString(),

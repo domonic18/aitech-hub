@@ -5,7 +5,8 @@
  * 无法核实「采集成功却刷新不落地」这类症(如人工定稿行误标【待复核】)。
  *
  * 口径纪律:健康读侧复用 listPricingSourceHealth(后台板面同源,走 45s 进程内
- * 缓存),源↔行解析走 vendor + 产出面(plan 行无 provider 归一键);
+ * 缓存),源↔行走 source-resolve(行上 source_key provenance 精确优先,存量行
+ * 按 vendor + 产出面推断兜底);
  * 只读入参有界(limit ≤100),审计记键与条数不记正文。
  */
 import { z } from "zod";
@@ -71,11 +72,12 @@ export const opsPlanTools: McpToolDef[] = [
               note: true,
               isPinned: true,
               dataAsOf: true,
+              sourceKey: true,
             },
           }),
           cachedBlock("pricing", listPricingSourceHealth),
         ]);
-        // 套餐行无 provider 归一键,源↔行按 vendor + 产出面(plan)精确匹配
+        // 源↔行同 health 读侧:source_key provenance 优先,存量行按 vendor + 产出面兜底
         const resolveSource = buildPricingSourceResolver(sources);
         logger.info({
           event: "mcp.list_plan_pricing",
@@ -92,7 +94,8 @@ export const opsPlanTools: McpToolDef[] = [
           limit: args.limit,
           count: rows.length,
           rows: rows.map((r) => {
-            const src = resolveSource({ vendor: r.vendor, target: "plan" }) ?? null;
+            const src =
+              resolveSource({ vendor: r.vendor, target: "plan", sourceKey: r.sourceKey }) ?? null;
             return {
               id: r.id.toString(),
               vendor: r.vendor,
