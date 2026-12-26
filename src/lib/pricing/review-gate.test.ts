@@ -16,7 +16,12 @@ const row = (over: Partial<Parameters<typeof decidePricingReview>[0][number]> = 
   ...over,
 });
 /** sourceOf 的行形态透传断言用 */
-const rowOf = (r: { vendor: string; target?: "model" | "plan"; providerKey?: string | null }) => r;
+const rowOf = (r: {
+  vendor: string;
+  target?: "model" | "plan";
+  providerKey?: string | null;
+  sourceKey?: string | null;
+}) => r;
 const healthy = { status: "healthy", consecutiveFails: 0 };
 
 describe("decidePricingReview(牌价终审闸门)", () => {
@@ -104,5 +109,25 @@ describe("decidePricingReview(牌价终审闸门)", () => {
       () => undefined,
     );
     expect(rej[0]?.action).toBe("reject");
+  });
+
+  it("#358 provenance 透传:sourceOf 拿到行上 source_key(兄弟源靠它分开)", () => {
+    const seen: Array<string | null | undefined> = [];
+    const d = decidePricingReview(
+      [
+        row({
+          vendor: "快手可灵",
+          providerKey: "kuaishou-kling",
+          sourceKey: "kling-video",
+        }),
+      ],
+      "enabled",
+      (r) => {
+        seen.push(r.sourceKey);
+        return healthy;
+      },
+    );
+    expect(seen).toEqual(["kling-video"]);
+    expect(d[0]?.action).toBe("apply");
   });
 });

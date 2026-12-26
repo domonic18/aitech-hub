@@ -1708,6 +1708,7 @@ model ModelPricing {
   note          String?  @db.VarChar(200)
   dataAsOf      DateTime @map("data_as_of") @db.Timestamptz(6) // 数据截稿(页面横幅+行级溯源)
   sourceUrl     String   @map("source_url") @db.VarChar(300) // 来源(官方牌价页)
+  sourceKey     String?  @map("source_key") @db.VarChar(40) // 产出源规范键(SOURCE_DEFS.key,采集落库时写入);行↔源解析主键,不靠读侧推断
   region        String   @default("cn") @db.VarChar(8) // cn | intl(页面分组)
   status        String   @default("pending") @db.VarChar(10) // pending | enabled | disabled
   isPinned      Boolean  @default(false) @map("is_pinned") // 人工定稿:采集不覆盖本行(true=定稿);false=可被采集刷新(展示态与能否刷新解耦)
@@ -1727,6 +1728,7 @@ model ModelPricing {
   @@unique([vendor, modelKey], map: "uq_model_pricing_vendor_model")
   @@index([status, region, sortOrder], map: "idx_model_pricing_page")
   @@index([providerId], map: "idx_model_pricing_provider_id")
+  @@index([sourceKey], map: "idx_model_pricing_source_key")
   @@index([modelId], map: "idx_model_pricing_model_id")
   @@index([isFree], map: "idx_model_pricing_free")
   @@map("model_pricing")
@@ -1861,6 +1863,7 @@ model CodingPlan {
   note         String?  @db.VarChar(200) // 爬虫待复核标记/策展备注(M56 批C;模型表同名列同纪律)
   dataAsOf     DateTime @map("data_as_of") @db.Timestamptz(6)
   sourceUrl    String   @map("source_url") @db.VarChar(300)
+  sourceKey    String?  @map("source_key") @db.VarChar(40) // 产出源规范键(SOURCE_DEFS.key,采集落库时写入);行↔源解析主键,不靠读侧推断
   status       String   @default("pending") @db.VarChar(10) // pending | enabled | disabled
   isPinned     Boolean  @default(false) @map("is_pinned") // 人工定稿:采集不覆盖本行(true=定稿);false=可被采集刷新(展示态与能否刷新解耦)
   sortOrder    Int      @default(0) @map("sort_order")
@@ -1869,6 +1872,7 @@ model CodingPlan {
 
   @@unique([vendor, planName], map: "uq_coding_plan_vendor_plan")
   @@index([status, sortOrder], map: "idx_coding_plan_page")
+  @@index([sourceKey], map: "idx_coding_plan_source_key")
   @@map("coding_plan")
 }
 

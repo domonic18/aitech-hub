@@ -67,6 +67,42 @@ describe("pricingProblems", () => {
     expect(under.some((p) => p.kind === "rows_pending")).toBe(false);
   });
 
+  it("#358 通用不变量:采集成功解析出行但归属 0 行 → critical(不静默)", () => {
+    const problems = pricingProblems([
+      pricingRow({
+        rows: { total: 0, pending: 0, enabled: 0, disabled: 0, recheck: 0 },
+        lastCapture: {
+          at: new Date("2026-11-19T00:00:00Z"),
+          parseStatus: "success",
+          rowCount: 13,
+          error: null,
+        },
+      }),
+    ]);
+    const p = problems.find((x) => x.kind === "rows_unattributed");
+    expect(p?.severity).toBe("critical");
+    expect(p?.evidence).toBe("captured=13,attributed=0");
+  });
+
+  it("归属正常/解析失败不判归属断层(只对成功且有行触发)", () => {
+    expect(pricingProblems([pricingRow({})]).some((p) => p.kind === "rows_unattributed")).toBe(
+      false,
+    );
+    expect(
+      pricingProblems([
+        pricingRow({
+          rows: { total: 0, pending: 0, enabled: 0, disabled: 0, recheck: 0 },
+          lastCapture: {
+            at: new Date("2026-11-19T00:00:00Z"),
+            parseStatus: "failed",
+            rowCount: null,
+            error: "x",
+          },
+        }),
+      ]).some((p) => p.kind === "rows_unattributed"),
+    ).toBe(false);
+  });
+
   it("停用的源不判问题(没在跑不算坏)", () => {
     const problems = pricingProblems([
       pricingRow({ enabled: false, status: "error", consecutiveFails: 9, lastCapture: null }),

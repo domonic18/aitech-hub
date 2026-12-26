@@ -218,6 +218,24 @@ export function pricingProblems(rows: PricingHealthInput[]): HealthProblem[] {
         suggest: "观察;连败到 3 次会升级为「源已挂」",
       });
     }
+    if (
+      r.lastCapture !== null &&
+      r.lastCapture.parseStatus === "success" &&
+      (r.lastCapture.rowCount ?? 0) > 0 &&
+      r.rows.total === 0
+    ) {
+      // 通用不变量(#358):采集成功解析出 N 行,却在源名下归属 0 行——
+      // 归属断层(provenance 未写入/解析器撞键/落库漏行)一律显式告警,不静默
+      out.push({
+        domain: "pricing",
+        kind: "rows_unattributed",
+        severity: "critical",
+        target: name,
+        summary: `牌价源 ${r.label} 采集成功解析 ${r.lastCapture.rowCount} 行但归属 0 行`,
+        evidence: `captured=${r.lastCapture.rowCount},attributed=${r.rows.total}`,
+        suggest: "查该源落库行的 source_key provenance 与源↔行解析(source-resolve),勿逐案改硬编码",
+      });
+    }
     if (r.rows.recheck > 0) {
       out.push({
         domain: "pricing",

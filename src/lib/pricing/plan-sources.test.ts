@@ -266,6 +266,41 @@ describe("persistPlanRows 落库规则", () => {
     expect(upd.data.status).toBeUndefined(); // 刷新不触状态机
     expect(upd.data.quarterlyFee).toBe(44.1); // 周期价随行刷新
   });
+
+  it("#358 provenance:建行/刷新写入 sourceKey;未传不写", async () => {
+    findPlans.mockResolvedValue([]);
+    createPlan.mockResolvedValue({ id: BigInt(41) });
+    await persistPlanRows(rows, { sourceKey: "glm-coding" });
+    const created = createPlan.mock.calls[0]![0] as { data: { sourceKey?: string } };
+    expect(created.data.sourceKey).toBe("glm-coding");
+
+    updatePlan.mockClear();
+    findPlans.mockResolvedValue([
+      {
+        id: BigInt(31),
+        vendor: "智谱 AI · BigModel",
+        planName: "GLM Coding Plan · Pro",
+        status: "pending",
+        isPinned: false,
+      },
+      {
+        id: BigInt(32),
+        vendor: "智谱 AI · BigModel",
+        planName: "GLM Coding Plan · Lite",
+        status: "enabled",
+        isPinned: false,
+      },
+    ]);
+    await persistPlanRows(rows, { sourceKey: "glm-coding" });
+    const updated = updatePlan.mock.calls[0]![0] as { data: { sourceKey?: string } };
+    expect(updated.data.sourceKey).toBe("glm-coding");
+
+    createPlan.mockClear();
+    findPlans.mockResolvedValue([]);
+    await persistPlanRows(rows);
+    const createdNoKey = createPlan.mock.calls[0]![0] as { data: Record<string, unknown> };
+    expect("sourceKey" in createdNoKey.data).toBe(false);
+  });
 });
 
 describe("markPlanSourceStale 打标", () => {
@@ -287,6 +322,16 @@ describe("markPlanSourceStale 打标", () => {
     expect((updatePlan.mock.calls[1]![0] as { data: { note: string } }).data.note).toBe(
       "【待复核 2026-10-29 爬取失败】",
     );
+  });
+
+  it("#358 带 sourceKey 时按 provenance 圈行(不误伤同 URL 的兄弟行)", async () => {
+    findPlans.mockResolvedValue([]);
+    await markPlanSourceStale(GLM_URL, NOW, "glm-coding");
+    const where = (findPlans.mock.calls[0]![0] as { where: Record<string, unknown> }).where;
+    expect(where.OR).toEqual([
+      { sourceKey: "glm-coding" },
+      { sourceKey: null, sourceUrl: GLM_URL },
+    ]);
   });
 });
 

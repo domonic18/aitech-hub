@@ -77,6 +77,7 @@ vi.mock("@/lib/net/fetch-with-retry", () => ({
   fetchWithRetry: (url: string, init?: RequestInit) => fetch(url, init),
 }));
 
+import { buildPricingSourceResolver } from "./source-resolve";
 import { SOURCE_DEFS, runPricingSourceCrawl, syncPricingChannels } from "./source-registry";
 
 const NOW = new Date("2026-10-29T00:00:00Z");
@@ -92,6 +93,27 @@ beforeEach(() => {
   findPlans.mockResolvedValue([]);
   createModel.mockResolvedValue({ id: BigInt(1) });
   createPlan.mockResolvedValue({ id: BigInt(2) });
+});
+
+describe("SOURCE_DEFS 注册表不变量(#358 通用防线)", () => {
+  it("key 唯一(provenance 主键;撞 key 会让 source_key 无法区分源)", () => {
+    const keys = SOURCE_DEFS.map((d) => d.key);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("每个源都声明 providerKey,且按自身 key provenance 解析必回到自己", () => {
+    const resolve = buildPricingSourceResolver(SOURCE_DEFS);
+    for (const d of SOURCE_DEFS) {
+      expect(d.providerKey).not.toBe("");
+      const hit = resolve({
+        vendor: d.vendor,
+        target: d.target,
+        providerKey: d.providerKey,
+        sourceKey: d.key,
+      });
+      expect(hit?.key).toBe(d.key);
+    }
+  });
 });
 
 describe("syncPricingChannels", () => {
@@ -171,9 +193,11 @@ describe("runPricingSourceCrawl", () => {
       expect(r).toEqual({ ok: true, fetched: 2 });
       expect(createModel).toHaveBeenCalledTimes(2);
       const created = createModel.mock.calls[0]![0] as {
-        data: { sourceUrl: string; status: string };
+        data: { sourceUrl: string; sourceKey: string; status: string };
       };
       expect(created.data.sourceUrl).toBe(DS_URL); // URL 来自 crawl_source 行(后台可调)
+      // #358 provenance:落库时写入源 key(行↔源解析不再靠读侧推断)
+      expect(created.data.sourceKey).toBe("deepseek");
       expect(created.data.status).toBe("pending");
     } finally {
       globalThis.fetch = orig;

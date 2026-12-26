@@ -218,6 +218,7 @@ export async function persistModelRows(
           freeTier: r.freeTier ?? null,
           dataAsOf: r.dataAsOf,
           sourceUrl: r.sourceUrl,
+          ...(sourceKey !== null ? { sourceKey } : {}),
           region: r.region,
           status: "pending",
           providerId,
@@ -270,6 +271,7 @@ export async function persistModelRows(
             freeTier: r.freeTier ?? null,
             dataAsOf: r.dataAsOf,
             sourceUrl: r.sourceUrl,
+            ...(sourceKey !== null ? { sourceKey } : {}),
             providerId,
             modelId,
             isFree: isFreeModelRow(r),
@@ -297,14 +299,23 @@ export const PRICING_TOMBSTONE_STALE_MS = 3 * 24 * 60 * 60 * 1000;
 /**
  * 失败源旧数据整源打标(「待复核」;通用编排薄壳,圈定/写入口径见 curated-persist)。
  * 只动 note 不动状态——enabled 行仍页面可见,但策展台能看见「需人工复核」。
+ * 圈行优先按 provenance(sourceKey);存量未落 provenance 的行按 sourceUrl 兜底。
  */
-export async function markModelSourceStale(sourceUrl: string, now: Date): Promise<number> {
+export async function markModelSourceStale(
+  sourceUrl: string,
+  now: Date,
+  sourceKey?: string,
+): Promise<number> {
+  const bySource =
+    sourceKey === undefined || sourceKey === ""
+      ? { sourceUrl }
+      : { OR: [{ sourceKey }, { sourceKey: null, sourceUrl }] };
   return markCuratedSourceStale(
     sourceUrl,
     now,
-    (url) =>
+    () =>
       prisma.modelPricing.findMany({
-        where: { sourceUrl: url },
+        where: bySource,
         select: { id: true, note: true, isPinned: true },
       }),
     (id, note) =>
@@ -324,11 +335,14 @@ export async function markMissingModelsStale(
   sourceUrl: string,
   now: Date,
   staleMs: number,
+  sourceKey?: string,
 ): Promise<number> {
   const cutoff = new Date(now.getTime() - staleMs);
   const rows = await prisma.modelPricing.findMany({
     where: {
-      sourceUrl,
+      ...(sourceKey === undefined || sourceKey === ""
+        ? { sourceUrl }
+        : { OR: [{ sourceKey }, { sourceKey: null, sourceUrl }] }),
       isPinned: false,
       status: { not: "disabled" },
       dataAsOf: { lt: cutoff },
