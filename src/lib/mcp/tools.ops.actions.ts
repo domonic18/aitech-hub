@@ -1,14 +1,15 @@
 /**
- * MCP 运维面·受限动作工具表(M75):入队型重采 + 牌价上架/下架。
+ * MCP 运维面·受限动作工具表(M75):入队型重采 + 牌价上架/下架/删除。
  *
- * 动作面刻意最小:只做「入队型重采」与「牌价上架/下架」两类,不开删除/停用源/
- * 重跑 job 这类不可逆动作。
+ * 动作面刻意最小:只做「入队型重采」「牌价上架/下架」与「牌价行删除」三类,
+ * 不开停用源/重跑 job 等动作;删除是不可逆动作,须 confirm + reason 并跳过人工定稿行。
  *
  * 牌价上架/下架的护栏(上架严、下架宽)见 pricing/review-gate.ts(纯函数,单测直打)。
  */
 import { z } from "zod";
 
-import { bulkReviewModelPricing } from "@/lib/pricing/admin-model";
+import { bulkDeleteModelPricing, bulkReviewModelPricing } from "@/lib/pricing/admin-model";
+import { bulkDeleteCodingPlans } from "@/lib/pricing/admin-plan";
 import { listPricingSourceHealth } from "@/lib/pricing/health";
 import { buildPricingSourceResolver } from "@/lib/pricing/source-resolve";
 import { decidePricingReview } from "@/lib/pricing/review-gate";
@@ -28,6 +29,9 @@ const RECOVERY_COOLDOWN_SECONDS = 300;
 
 /** 牌价终审单次上限(agent 面比后台 UI 更严:后台 500) */
 const REVIEW_MAX_IDS = 50;
+
+/** 牌价删除单次上限(同终审口径;不可逆动作宁小勿大) */
+const DELETE_MAX_IDS = 50;
 
 /** 跳过行回显上限(其余只给计数——回执全量会撑爆 agent 上下文) */
 const SKIPPED_ECHO_MAX = 20;
@@ -262,6 +266,93 @@ export const opsActionTools: McpToolDef[] = [
           applied: result.applied,
           skippedTotal: result.skipped.length,
           skipped: result.skipped.slice(0, SKIPPED_ECHO_MAX),
+          reason: args.reason,
+        });
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  ),
+
+  defineTool(
+    "delete_pricing_rows",
+    "删除牌价行(不可逆,物理删除):清理过期源/已下线源留下的陈旧数据。" +
+      "target 指明表(model=模型牌价表 / plan=套餐表),ids 逐条给(≤50);" +
+      "须 confirm=true 并写 reason(记审计)。人工定稿行(is_pinned)跳过并回报;" +
+      "不存在的 id 回报 missing;删除后档位与变更史随行级联消失。" +
+      "若采集源仍在册,下一轮采集会以 pending 重新落库——过期源请先停用/按源下架" +
+      "(offline_pricing_source)再删;删前先用 list_model_pricing / list_plan_pricing 圈行。",
+    {
+      target: z.enum(["model", "plan"]).describe("要删的表:model=模型牌价表 / plan=套餐表"),
+      ids: z
+        .array(z.string().regex(/^\d{1,19}$/, "id 为纯数字字符串"))
+        .min(1)
+        .max(DELETE_MAX_IDS)
+        .describe(`要删除的牌价行 id(纯数字串,≤${DELETE_MAX_IDS} 条;逐条给,不支持按厂商通配)`),
+      confirm: z.boolean().describe("必须显式传 true(不可逆动作,防误触)"),
+      reason: z.string().min(1).max(200).describe("删除原因(记审计):写清源为何下线、数据为何过期"),
+    },
+    async (args, actor) => {
+      try {
+        if (args.confirm !== true) {
+          return fail(new Error("删除牌价行不可逆,必须显式传 confirm=true"), {
+            code: "confirm_required",
+            retryable: false,
+            hint: "确认无误后带 confirm=true 与 reason 重试",
+          });
+        }
+        const bigIds = args.ids.map((id) => BigInt(id));
+        const rows =
+          args.target === "model"
+            ? (
+                await prisma.modelPricing.findMany({
+                  where: { id: { in: bigIds } },
+                  select: { id: true, vendor: true, modelKey: true, isPinned: true },
+                })
+              ).map((r) => ({
+                id: r.id.toString(),
+                name: `${r.vendor} · ${r.modelKey}`,
+                isPinned: r.isPinned,
+              }))
+            : (
+                await prisma.codingPlan.findMany({
+                  where: { id: { in: bigIds } },
+                  select: { id: true, vendor: true, planName: true, isPinned: true },
+                })
+              ).map((r) => ({
+                id: r.id.toString(),
+                name: `${r.vendor} · ${r.planName}`,
+                isPinned: r.isPinned,
+              }));
+        const found = new Set(rows.map((r) => r.id));
+        const missing = args.ids.filter((id) => !found.has(id));
+        const skipped = rows
+          .filter((r) => r.isPinned)
+          .map((r) => ({ id: r.id, name: r.name, reason: "人工定稿行,不删" }));
+        const applyIds = rows.filter((r) => !r.isPinned).map((r) => r.id);
+        const deleted =
+          applyIds.length === 0
+            ? 0
+            : args.target === "model"
+              ? (await bulkDeleteModelPricing(applyIds)).deleted
+              : (await bulkDeleteCodingPlans(applyIds)).deleted;
+        logger.info({
+          event: "mcp.delete_pricing_rows",
+          actor,
+          target: args.target,
+          requested: args.ids.length,
+          deleted,
+          skippedPinned: skipped.length,
+          missing: missing.length,
+          reason: args.reason,
+        });
+        return json({
+          ok: true,
+          target: args.target,
+          deleted,
+          applied: applyIds,
+          skipped,
+          missing,
           reason: args.reason,
         });
       } catch (e) {

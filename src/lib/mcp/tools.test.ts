@@ -22,7 +22,7 @@ function textOf(result: { content: Array<{ type: string }> }): string {
 import type { McpToolDef } from "./registry";
 import { allTools, createMcpServer } from "./tools";
 
-/** 期望的工具面(31 只):加工具/删工具都要改这里,改动即需复核 */
+/** 期望的工具面(33 只):加工具/删工具都要改这里,改动即需复核 */
 const EXPECTED_TOOLS = [
   // 只读面
   "list_hot_topics",
@@ -54,7 +54,8 @@ const EXPECTED_TOOLS = [
   "list_pins",
   // 运维面(M75):只读巡查 2 只 + 受限动作 2 只;M76 补「按源批量下架」1 只;
   // M79 补「牌价行巡查」只读 1 只(给运营助手圈待审行的眼睛);
-  // 2026-12-01(#347 附带诉求)补「套餐行巡查」只读 1 只(plan 表行级读侧)
+  // 2026-12-01(#347 附带诉求)补「套餐行巡查」只读 1 只(plan 表行级读侧);
+  // 2026-12-26 补「牌价行删除」1 只(模型+套餐两表,清理过期/已下线源数据)
   "get_health_snapshot",
   "get_health_failures",
   "list_model_pricing",
@@ -62,6 +63,7 @@ const EXPECTED_TOOLS = [
   "trigger_recovery",
   "review_model_pricing",
   "offline_pricing_source",
+  "delete_pricing_rows",
 ] as const;
 
 /** 不得出现的工具:退役的、用户明确不开放的 */
@@ -71,10 +73,9 @@ const FORBIDDEN_TOOLS = [
   "unpublish",
   "generate_pin_images",
   "sync_article_batch_to_wechat",
-  // 运维面刻意最小:不开放删除/停用源/重跑任务等不可逆动作
+  // 运维面刻意最小:不开放停用源/重跑任务等动作(删除牌价限 confirm+reason+跳定稿)
   "delete_channel",
   "disable_source",
-  "delete_pricing_model",
   "rerun_job",
 ] as const;
 
@@ -90,7 +91,7 @@ function schemaOf(name: string) {
 }
 
 describe("MCP 工具表完整性", () => {
-  it("工具名单与期望一致(31 只)", () => {
+  it("工具名单与期望一致(33 只)", () => {
     expect(
       allTools()
         .map((t) => t.name)
@@ -317,5 +318,21 @@ describe("M75 运维面入参 schema 边界", () => {
       false,
     );
     expect(s.safeParse({ sourceKey: "tencent-tokenplan", reason: "x" }).success).toBe(false);
+  });
+
+  it("delete_pricing_rows: target 枚举、ids ≤50、confirm/reason 必填", () => {
+    const s = schemaOf("delete_pricing_rows");
+    const ok = { target: "model", ids: ["12"], confirm: true, reason: "源已下线,清理陈旧数据" };
+    expect(s.safeParse(ok).success).toBe(true);
+    expect(s.safeParse({ ...ok, target: "plan" }).success).toBe(true);
+    expect(s.safeParse({ ...ok, target: "all" }).success).toBe(false);
+    expect(s.safeParse({ ...ok, ids: [] }).success).toBe(false);
+    expect(s.safeParse({ ...ok, ids: ["x"] }).success).toBe(false);
+    expect(
+      s.safeParse({ ...ok, ids: Array.from({ length: 51 }, (_, i) => String(i + 1)) }).success,
+    ).toBe(false);
+    expect(s.safeParse({ ...ok, confirm: undefined }).success).toBe(false);
+    expect(s.safeParse({ ...ok, reason: "" }).success).toBe(false);
+    expect(s.safeParse({ ...ok, reason: undefined }).success).toBe(false);
   });
 });
