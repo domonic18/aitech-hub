@@ -107,3 +107,29 @@ export async function deleteCodingPlan(id: bigint): Promise<void> {
   await prisma.codingPlan.delete({ where: { id } });
   revalidatePublicPricing();
 }
+
+/**
+ * 套餐行批量删除(与 admin-model.ts#bulkDeleteModelPricing 同口径):
+ * 人工定稿行(is_pinned)不删,返回实际删除数与跳过数。
+ */
+export async function bulkDeleteCodingPlans(
+  ids: string[],
+): Promise<{ deleted: number; skippedPinned: number }> {
+  const parsed = ids.map((id) => {
+    try {
+      return BigInt(id);
+    } catch {
+      return null;
+    }
+  });
+  const valid = parsed.filter((v): v is bigint => v !== null);
+  if (valid.length === 0) return { deleted: 0, skippedPinned: 0 };
+  const pinned = await prisma.codingPlan.count({
+    where: { id: { in: valid }, isPinned: true },
+  });
+  const result = await prisma.codingPlan.deleteMany({
+    where: { id: { in: valid }, isPinned: false },
+  });
+  revalidatePublicPricing();
+  return { deleted: result.count, skippedPinned: pinned };
+}

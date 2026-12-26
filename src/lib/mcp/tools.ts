@@ -94,7 +94,12 @@ const SERVER_INSTRUCTIONS = [
   "源健康时会被拒(source_healthy)——只下架,不上架(重新上架走逐条 review_model_pricing)。",
   "该不该下架由你判断:本工具只负责执行,先看 get_health_snapshot 的源状态与连败次数",
   "(回执也带 lastCaptureError 与 rows 分布)。",
-  "动作面刻意最小:不提供删除、停用源、重跑任务等不可逆操作。",
+  "delete_pricing_rows —— 删除牌价行(不可逆,物理删除),清理过期/已下线源留下的陈旧数据:",
+  "target 指明表(model=模型牌价表 / plan=套餐表),ids 逐条给(≤50);须 confirm=true 且带 reason;",
+  "人工定稿行(is_pinned)跳过并回报,不存在的 id 回报 missing。若采集源仍在册,下一轮采集",
+  "会以 pending 重新落库——过期源先停用/按源下架(offline_pricing_source)再删;",
+  "删前先用 list_model_pricing / list_plan_pricing 圈行。",
+  "动作面刻意最小:不提供停用源、重跑任务等操作(删除仅限牌价行,须 confirm+reason+跳定稿)。",
 ].join("\n");
 
 export function createMcpServer(actor: AdminActor): McpServer {
