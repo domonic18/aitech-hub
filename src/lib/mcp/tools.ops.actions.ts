@@ -126,15 +126,16 @@ export const opsActionTools: McpToolDef[] = [
             status: true,
             note: true,
             isPinned: true,
+            sourceKey: true,
             provider: { select: { key: true } },
           },
         });
         const found = new Map(rows.map((r) => [r.id.toString(), r]));
         const missing = args.ids.filter((id) => !found.has(id));
 
-        // 源健康口径:与牌价源健康读侧同源,走 source-resolve(providerKey +
-        // 产出面优先,vendor 兜底)——聚合行(词元所·XXX)靠 providerKey 连上源,
-        // 同厂商的模型源与套餐源分开
+        // 源健康口径:与牌价源健康读侧同源,走 source-resolve(行上 source_key
+        // provenance 优先;存量行按 providerKey + 产出面推断、vendor 兜底
+        // ——聚合行(词元所·XXX)靠 providerKey 连上源,同厂商的模型源与套餐源分开)
         const resolveSource = buildPricingSourceResolver(await listPricingSourceHealth());
         const decisions = decidePricingReview(
           rows.map((r) => ({
@@ -146,6 +147,7 @@ export const opsActionTools: McpToolDef[] = [
             isPinned: r.isPinned,
             target: "model" as const,
             providerKey: r.provider?.key ?? null,
+            sourceKey: r.sourceKey,
           })),
           args.status,
           (row) => {
@@ -193,7 +195,7 @@ export const opsActionTools: McpToolDef[] = [
   defineTool(
     "offline_pricing_source",
     "把某个牌价采集源因抓取失败而陈旧的**已上架**数据下架(止损):按 sourceKey 定位源," +
-      "圈定该源名下的行(口径同健康读侧:providerKey + 产出面优先、vendor 兜底)," +
+      "圈定该源名下的行(口径同健康读侧:行上 provenance 精确优先、存量行推断兜底)," +
       "把 status=enabled 的置 disabled。人工定稿行(is_pinned)与待终审行不动;已下架的跳过(幂等)。" +
       "必须 confirm=true 并写 reason(记审计)。**只下架不上架**——重新上架走逐条 review_model_pricing。" +
       "本工具只负责执行下架,**该不该下架由调用方判断**:回执带源的状态、连败次数与最近采集错误原文," +
@@ -234,6 +236,7 @@ export const opsActionTools: McpToolDef[] = [
           });
         }
         const result = await offlinePricingSource({
+          sourceKey: src.key,
           vendor: src.vendor,
           target: src.target,
           providerKey: src.providerKey,

@@ -2,10 +2,9 @@
  * 牌价按源批量下架(M76):采集源抓取失败时,把该源名下**已上架**的行撤下前台。
  *
  * 行↔源口径与健康读侧(pricing/health.ts)同源,走 **source-resolve**:
- * providerKey + 产出面优先,vendor 精确匹配兜底——
- * - providerKey 是 M74 归一层的稳定键,聚合源(词元所)一行多 vendor 也连得上;
- * - 产出面把同 providerKey 下的兄弟源分开(腾讯云=Token Plan 套餐 + 混元模型牌价);
- * - 套餐表无 provider 列,plan 面仍按 vendor 逐字相等匹配。
+ * **行上 source_key provenance 精确定位优先**(同厂商同产出面的兄弟源——
+ * 可灵视频/图片——也能只圈自己的行);存量未落 provenance 的行按
+ * providerKey + 产出面、vendor 兜底(套餐表无 provider 列,plan 面按 vendor 逐字相等)。
  *
  * 只下架**已上架**的行:待终审(pending)还没对外,不动;人工定稿(is_pinned)是
  * 人工确认过的价,源挂不等于价错,不动(与逐条下架 bulkReviewModelPricing 同一
@@ -71,10 +70,22 @@ async function collectTargets<T extends { id: bigint; status: string; isPinned: 
 
 /** 按源下架的圈行范围(由调用方从源注册表/健康读侧解析) */
 export interface PricingOfflineScope {
+  /** 产出源规范键(SOURCE_DEFS.key;行上 source_key provenance 权威定位) */
+  sourceKey: string;
   vendor: string;
   target: "model" | "plan";
-  /** 厂商归一键:模型表按 provider 连行(聚合源一行多 vendor 的主键);空串走 vendor */
+  /** 厂商归一键:存量未落 provenance 的模型行按 provider 连行(聚合源一行多 vendor 的主键);空串走 vendor */
   providerKey: string;
+}
+
+/** 存量行(source_key=null)的推断兜底谓词(与 source-resolve 同序:providerKey → vendor) */
+function legacyModelWhere(scope: PricingOfflineScope) {
+  return scope.providerKey !== ""
+    ? [
+        { sourceKey: null, provider: { key: scope.providerKey } },
+        { sourceKey: null, providerId: null, vendor: scope.vendor },
+      ]
+    : [{ sourceKey: null, vendor: scope.vendor }];
 }
 
 /**
@@ -85,16 +96,8 @@ export async function offlinePricingSource(
   scope: PricingOfflineScope,
 ): Promise<PricingOfflineResult> {
   if (scope.target === "model") {
-    // 模型表:providerKey 命中归一行;未归一(provider_id 空)的行按 vendor 兜底
-    const where =
-      scope.providerKey !== ""
-        ? {
-            OR: [
-              { provider: { key: scope.providerKey } },
-              { providerId: null, vendor: scope.vendor },
-            ],
-          }
-        : { vendor: scope.vendor };
+    // 模型表:provenance 精确命中;未落 provenance 的存量行按 providerKey/vendor 兜底
+    const where = { OR: [{ sourceKey: scope.sourceKey }, ...legacyModelWhere(scope)] };
     const rows = await prisma.modelPricing.findMany({
       where,
       select: { id: true, modelKey: true, status: true, isPinned: true },
@@ -115,7 +118,9 @@ export async function offlinePricingSource(
   }
 
   const rows = await prisma.codingPlan.findMany({
-    where: { vendor: scope.vendor },
+    where: {
+      OR: [{ sourceKey: scope.sourceKey }, { sourceKey: null, vendor: scope.vendor }],
+    },
     select: { id: true, planName: true, status: true, isPinned: true },
   });
   const { changed, skipped, ids } = await collectTargets(rows, "plan", (r) => r.planName);

@@ -30,6 +30,8 @@ export interface PricingReviewRow {
   target?: "model" | "plan";
   /** 行的厂商归一键(provider 字典;聚合行的源解析靠它,见 source-resolve.ts) */
   providerKey?: string | null;
+  /** 行的产出源规范键(source_key provenance;有则精确连源,优先于推断) */
+  sourceKey?: string | null;
 }
 
 export interface PricingReviewSource {
@@ -55,15 +57,15 @@ const RECHECK_MARK = "【待复核";
  * 下架宽的理由:enabled→disabled 是止损,错下架(少一行)与错上架(公开错价)
  * 代价不对称。
  *
- * 源↔行的解析与健康读侧同源:走 source-resolve(providerKey + 产出面优先,
- * vendor 兜底——聚合行的 vendor 对不上源,靠 providerKey 才连得上;兄弟源靠
- * 产出面分开,否则会拿兄弟源的健康状态当自己的)。
+ * 源↔行的解析与健康读侧同源:走 source-resolve(source_key provenance 精确
+ * 定位优先;存量行按 providerKey + 产出面推断、vendor 兜底,歧义 fail-closed
+ * ——兄弟源靠 provenance/产出面分开,否则会拿兄弟源的健康状态当自己的)。
  */
 export function decidePricingReview(
   rows: PricingReviewRow[],
   target: "enabled" | "disabled",
   sourceOf: (
-    row: Pick<PricingReviewRow, "vendor" | "target" | "providerKey">,
+    row: Pick<PricingReviewRow, "vendor" | "target" | "providerKey" | "sourceKey">,
   ) => PricingReviewSource | undefined,
 ): PricingReviewDecision[] {
   return rows.map((row) => {
@@ -88,6 +90,7 @@ export function decidePricingReview(
       vendor: row.vendor,
       target: row.target,
       providerKey: row.providerKey,
+      sourceKey: row.sourceKey,
     });
     if (source === undefined) {
       return {

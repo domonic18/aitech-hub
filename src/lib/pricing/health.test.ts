@@ -1,12 +1,15 @@
 /**
- * 牌价采集源健康度单测(M74 批C2;M76 补产出面;M79 改 source-resolve 口径):
- * 源与行的对应按 providerKey + 产出面优先、vendor 兜底,状态分布汇总、每源最近快照。
+ * 牌价采集源健康度单测(M74 批C2;M76 补产出面;M79 改 source-resolve 口径;
+ * 2026-12-26 补 provenance 优先):行按 source_key 精确归属,
+ * 存量未落 provenance 的行按 providerKey + 产出面优先、vendor 兜底,状态分布汇总、每源最近快照。
  *
  * M76 回归点:同一 vendor 下有多个源(腾讯云=Token Plan 套餐 + 混元模型牌价),
  * 套餐源必须看套餐表、模型源看模型表——否则套餐源会把同厂商的模型行数
  * 误报成自己的产出。
  * M79 回归点:聚合源(词元所)一行多 vendor(词元所·XXX),按 providerKey 归源,
  * 否则其产出全部漏算。
+ * #358 回归点:同 providerKey + 产出面的兄弟源(快手可灵 视频/图片)按行上
+ * source_key provenance 精确归属;无 provenance 的撞键行 fail-closed 不计。
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -89,6 +92,30 @@ beforeEach(() => {
       nextRunAt: null,
       remark: null,
     },
+    {
+      id: 6,
+      name: "pricing:kling-video",
+      url: "https://app.klingai.com/cn/dev/document-api/pricing/video",
+      enabled: true,
+      crawlIntervalMin: 1440,
+      status: "healthy",
+      consecutiveFails: 0,
+      lastRunAt: new Date("2026-11-19T00:00:00Z"),
+      nextRunAt: null,
+      remark: null,
+    },
+    {
+      id: 7,
+      name: "pricing:kling-image",
+      url: "https://app.klingai.com/cn/dev/document-api/pricing/image",
+      enabled: true,
+      crawlIntervalMin: 1440,
+      status: "healthy",
+      consecutiveFails: 0,
+      lastRunAt: new Date("2026-11-19T00:00:00Z"),
+      nextRunAt: null,
+      remark: null,
+    },
   ]);
   const rep = <T>(n: number, row: T): T[] => Array.from({ length: n }, () => ({ ...row }));
   modelFindMany.mockResolvedValue([
@@ -135,6 +162,29 @@ beforeEach(() => {
       note: null,
       provider: { key: "baidu-ciyuansuo" },
     }),
+    // #358:同 providerKey + 产出面的兄弟源,按 source_key provenance 精确归属
+    ...rep(8, {
+      vendor: "快手可灵",
+      status: "enabled",
+      note: null,
+      provider: { key: "kuaishou-kling" },
+      sourceKey: "kling-video",
+    }),
+    ...rep(5, {
+      vendor: "快手可灵",
+      status: "enabled",
+      note: null,
+      provider: { key: "kuaishou-kling" },
+      sourceKey: "kling-image",
+    }),
+    // 存量未落 provenance 的撞键行:推断歧义 fail-closed,不归到任一兄弟源
+    {
+      vendor: "快手可灵",
+      status: "pending",
+      note: null,
+      provider: { key: "kuaishou-kling" },
+      sourceKey: null,
+    },
   ]);
   planFindMany.mockResolvedValue([
     ...rep(5, { vendor: "腾讯云", status: "enabled", note: "【待复核 2026-11-18】y" }),
@@ -154,7 +204,7 @@ beforeEach(() => {
 describe("listPricingSourceHealth", () => {
   it("按 providerKey/vendor 把行归到源(不靠 URL——渠道 URL 会被后台改)", async () => {
     const rows = await listPricingSourceHealth();
-    expect(rows).toHaveLength(5);
+    expect(rows).toHaveLength(7);
     const deepseek = rows.find((r) => r.key === "deepseek")!;
     expect(deepseek.vendor).toBe("DeepSeek 深度求索");
     expect(deepseek.rows.enabled).toBe(3);
@@ -196,6 +246,19 @@ describe("listPricingSourceHealth", () => {
     expect(cys.rows.total).toBe(5);
     expect(cys.rows.pending).toBe(2);
     expect(cys.rows.enabled).toBe(3);
+  });
+
+  it("#358 兄弟源:同 providerKey + 产出面按 source_key 精确归属,撞键存量行不计", async () => {
+    const rows = await listPricingSourceHealth();
+    const video = rows.find((r) => r.key === "kling-video")!;
+    const image = rows.find((r) => r.key === "kling-image")!;
+    expect(video.providerKey).toBe("kuaishou-kling");
+    expect(image.providerKey).toBe("kuaishou-kling");
+    expect(video.rows.total).toBe(8);
+    expect(image.rows.total).toBe(5);
+    // 缺 provenance 的撞键行(providerKey/vendor 同键)→ 歧义,两源都不计
+    expect(video.rows.pending).toBe(0);
+    expect(image.rows.pending).toBe(0);
   });
 
   it("最近一次采集快照:每源取最新一条 + 错误原文", async () => {

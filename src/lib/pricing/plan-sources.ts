@@ -258,26 +258,37 @@ export function parseGlmCoding(raw: unknown, sourceUrl: string, now: Date): Plan
   return rows;
 }
 
-export async function markPlanSourceStale(sourceUrl: string, now: Date): Promise<number> {
+export async function markPlanSourceStale(
+  sourceUrl: string,
+  now: Date,
+  sourceKey?: string,
+): Promise<number> {
   return markCuratedSourceStale(
     sourceUrl,
     now,
-    (url) =>
+    () =>
       prisma.codingPlan.findMany({
-        where: { sourceUrl: url },
+        where:
+          sourceKey === undefined || sourceKey === ""
+            ? { sourceUrl }
+            : { OR: [{ sourceKey }, { sourceKey: null, sourceUrl }] },
         select: { id: true, note: true, isPinned: true },
       }),
     (id, note) => prisma.codingPlan.update({ where: { id }, data: { note }, select: { id: true } }),
   );
 }
 
-/** 套餐行落库(建 pending/可刷新行刷新/人工定稿行不动) */
-export async function persistPlanRows(rows: PlanPrefillRow[]): Promise<{
+/** 套餐行落库(建 pending/可刷新行刷新/人工定稿行不动;sourceKey=产出源规范键 provenance) */
+export async function persistPlanRows(
+  rows: PlanPrefillRow[],
+  opts?: { sourceKey?: string },
+): Promise<{
   created: number;
   refreshed: number;
   untouched: number;
   failed: number;
 }> {
+  const sourceKey = opts?.sourceKey ?? null;
   return persistCuratedRows(rows, {
     keyOf: (r) => ({ vendor: r.vendor, key: r.planName }),
     listExisting: async (vendors, keys) => {
@@ -311,6 +322,7 @@ export async function persistPlanRows(rows: PlanPrefillRow[]): Promise<{
           note: r.note,
           dataAsOf: r.dataAsOf,
           sourceUrl: r.sourceUrl,
+          ...(sourceKey !== null ? { sourceKey } : {}),
           status: "pending",
         },
         select: { id: true },
@@ -332,6 +344,7 @@ export async function persistPlanRows(rows: PlanPrefillRow[]): Promise<{
           note: r.note,
           dataAsOf: r.dataAsOf,
           sourceUrl: r.sourceUrl,
+          ...(sourceKey !== null ? { sourceKey } : {}),
         },
         select: { id: true },
       }),

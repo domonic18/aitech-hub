@@ -98,8 +98,8 @@ export interface SourceDef {
   vendor: string;
   /**
    * 厂商归一键(与行侧 provider 字典 / 采集器落行的 providerKey 同一空间):
-   * 源↔行解析的**主键**——聚合源(词元所)一源产多 vendor 行,按 vendor 连不上,
-   * 按 providerKey 连才齐(health 计数 / 终审闸门 / 按源下架共用,见 source-resolve.ts)。
+   * 存量未落 provenance 的行↔源推断键(聚合源一源产多 vendor 行靠它连源);
+   * 新落库行归属以行上 source_key(= def.key)为准,见 source-resolve.ts。
    */
   providerKey: string;
   defaultUrl: string;
@@ -400,12 +400,17 @@ export async function runPricingSourceCrawl(
     const modelRows = rows.filter((r): r is ModelPrefillRow => "modelKey" in r);
     const planRows = rows.filter((r): r is PlanPrefillRow => "planName" in r);
     const modelTally = await persistModelRows(modelRows, { sourceKey: def.key, now });
-    const planTally = await persistPlanRows(planRows);
+    const planTally = await persistPlanRows(planRows, { sourceKey: def.key });
     // 墓碑(M74 批B):模型面采集成功且本次有行 → 本源多轮未出现的行停用
     // (源失败/解析空不跑,否则整源会被误杀;失败路径另有「待复核」打标)
     let tombstoned = 0;
     if (modelRows.length > 0) {
-      tombstoned = await markMissingModelsStale(source.url, now, PRICING_TOMBSTONE_STALE_MS);
+      tombstoned = await markMissingModelsStale(
+        source.url,
+        now,
+        PRICING_TOMBSTONE_STALE_MS,
+        def.key,
+      );
     }
     // 落库台账入日志:untouched=因人工定稿(is_pinned)未覆盖的行数——
     // 此前 tally 被丢弃,「采集成功但价格没变」在日志里看不出来(M73)
@@ -419,7 +424,8 @@ export async function runPricingSourceCrawl(
     return { ok: true, fetched: rows.length };
   } catch (e) {
     const marked =
-      (await markModelSourceStale(source.url, now)) + (await markPlanSourceStale(source.url, now));
+      (await markModelSourceStale(source.url, now, def.key)) +
+      (await markPlanSourceStale(source.url, now, def.key));
     const original = e instanceof Error ? e.message : String(e);
     // 改版类失败附漂移诊断(最后一份已落盘原文 vs 上次成功快照)
     const lastTab = [...raws.keys()].at(-1);
